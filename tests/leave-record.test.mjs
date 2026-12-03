@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { isSickLeave, isDoctorCertifiedSickLeave, resolveEffectiveLeaveDeduction, isAlphaLeave, isSalaryDeductionLeave } from "../js/leave-policy.mjs";
+import { isSickLeave, isDoctorCertifiedSickLeave, resolveEffectiveLeaveDeduction, isAlphaLeave, isSalaryDeductionLeave, isLegacyHalfDayLeave, resolveLeaveDayMode, LEAVE_DAY_MODE } from "../js/leave-policy.mjs";
 import { leaveInputDate, leaveInputDisplay, matchesLeaveExportPeriod } from "../js/leave-export.mjs";
 
 test("sick with a doctor's note never deducts leave, even if stored config is wrong", () => {
@@ -22,6 +22,24 @@ test("alpha and half-day salary deduction are mandatory leave policies", () => {
   assert.match(leaveForm, /C-1\/2 - Potong Gaji Setengah Hari/);
   assert.match(leaveForm, /payroll_consent_text/);
   assert.match(leaveForm, /discipline_impact/);
+});
+
+test("durasi cuti dapat dipilih hari penuh atau setengah hari tanpa jenis cuti baru", () => {
+  assert.equal(resolveLeaveDayMode("half", { id: "C", name: "Cuti Tahunan", count: 1 }), LEAVE_DAY_MODE.HALF);
+  assert.equal(resolveLeaveDayMode("full", { id: "C1/2", name: "Cuti Setengah Hari", count: 0.5 }), LEAVE_DAY_MODE.FULL);
+  assert.equal(resolveLeaveDayMode("", { id: "C1/2", name: "Cuti Setengah Hari", count: 0.5 }), LEAVE_DAY_MODE.HALF);
+  assert.equal(resolveLeaveDayMode("", { id: "C", name: "Cuti Tahunan", count: 1 }), LEAVE_DAY_MODE.FULL);
+  assert.equal(resolveLeaveDayMode("", { id: "S 1/2", name: "Sakit 1/2 hari" }), LEAVE_DAY_MODE.HALF);
+  assert.equal(isLegacyHalfDayLeave({ id: "C-1/2", name: "Cuti Potong Gaji Setengah Hari" }), true);
+  assert.equal(isLegacyHalfDayLeave({ id: "S", name: "Sakit dgn Surat Dokter" }), false);
+
+  const hrdForm = readFileSync(new URL("../js/views/cuti.js", import.meta.url), "utf8");
+  const selfServiceForm = readFileSync(new URL("../js/views/pengajuan-cuti.js", import.meta.url), "utf8");
+  assert.match(hrdForm, /id="inp-durasi"/);
+  assert.match(hrdForm, /id="edit-durasi"/);
+  assert.match(hrdForm, /const isHalf = isHalfDayInput\(\)/);
+  assert.match(selfServiceForm, /id="fc-day-type"/);
+  assert.match(selfServiceForm, /const isHalfDay = isHalfDaySelected\(\)/);
 });
 
 test("input-based export selects HRD input timestamp instead of leave date", () => {

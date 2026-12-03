@@ -2,7 +2,7 @@ import { db, COL, doc, getDoc, setDoc, query, collection, where, getDocs } from 
 import { fsGetAll, fsGetOwnedRecords, openModal, closeModal, toast, fmtDateShort, escapeHtml, genId, toNumber, getCalculatedJatahCuti, confirmDialog, getEmployeeTenureInfo, countLeaveWorkingDays, getLeaveWorkingDaysDetail, isIndonesianNationalHoliday } from "../utils.js";
 import { uploadFileToDrive } from "../gas-integration.js";
 import { monthsSinceJoin } from "../leave-entitlement.mjs";
-import { isDoctorCertifiedSickLeave } from "../leave-policy.mjs";
+import { isDoctorCertifiedSickLeave, isLegacyHalfDayLeave, resolveLeaveDayMode, LEAVE_DAY_MODE } from "../leave-policy.mjs";
 import { badge } from "../components.js";
 
 const DEFAULT_LEAVE_TYPES = [
@@ -388,13 +388,23 @@ export async function mount(container, { session }) {
           </div>
         </div>
 
-        <!-- KATEGORI CUTI SELECTION -->
-        <div>
-          <label class="block text-xs font-bold text-slate-800 mb-1">Pilih Jenis / Kategori Cuti *</label>
-          <select id="fc-kategori" required class="w-full px-3 py-2.5 text-xs border border-slate-200 rounded-xl outline-none focus:border-maroon-400 font-semibold text-slate-800 bg-slate-50">
-            <option value="">-- Pilih Jenis Cuti --</option>
-            ${leaveCategories.map(c => `<option value="${escapeHtml(c.id || c.name)}">${escapeHtml(c.name || c.id)}</option>`).join("")}
-          </select>
+        <!-- KATEGORI CUTI & DURASI SELECTION -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-800 mb-1">Pilih Jenis / Kategori Cuti *</label>
+            <select id="fc-kategori" required class="w-full px-3 py-2.5 text-xs border border-slate-200 rounded-xl outline-none focus:border-maroon-400 font-semibold text-slate-800 bg-slate-50">
+              <option value="">-- Pilih Jenis Cuti --</option>
+              ${leaveCategories.map(c => `<option value="${escapeHtml(c.id || c.name)}">${escapeHtml(c.name || c.id)}</option>`).join("")}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-800 mb-1">Durasi Pengajuan *</label>
+            <select id="fc-day-type" required disabled class="w-full px-3 py-2.5 text-xs border border-slate-200 rounded-xl outline-none focus:border-maroon-400 font-semibold text-slate-800 bg-slate-50">
+              <option value="full">Hari Penuh (1.0 hari)</option>
+              <option value="half">Setengah Hari (0.5 hari)</option>
+            </select>
+            <p id="fc-day-type-hint" class="text-[10px] text-slate-400 mt-1">Pilih jenis cuti dulu, lalu tentukan durasi satu hari penuh atau setengah hari.</p>
+          </div>
         </div>
 
         <!-- DYNAMIC CONDITIONAL SECTION (Sub-Category, Half-Day & File Upload) -->
@@ -497,6 +507,8 @@ export async function mount(container, { session }) {
     });
 
     const catSelect = document.getElementById("fc-kategori");
+    const dayTypeSelect = document.getElementById("fc-day-type");
+    const dayTypeHint = document.getElementById("fc-day-type-hint");
     const dynWrap = document.getElementById("fc-dynamic-wrap");
     const halfdayWrap = document.getElementById("fc-halfday-wrap");
     const subcatWrap = document.getElementById("fc-subcat-wrap");
@@ -514,6 +526,51 @@ export async function mount(container, { session }) {
     const tglSelesai = document.getElementById("fc-tgl-selesai");
     const txtDurasi = document.getElementById("fc-durasi");
     const warnWrap = document.getElementById("fc-quota-warning-wrap");
+
+    let forcedHalfByType = false;
+    const isHalfDaySelected = () => (dayTypeSelect ? resolveLeaveDayMode(dayTypeSelect.value, {}) === LEAVE_DAY_MODE.HALF : false);
+
+    const syncDayTypeFromCategory = (val, catObj = {}) => {
+      if (!dayTypeSelect) return;
+      const legacyHalf = isLegacyHalfDayLeave(catObj) || String(val).includes("Setengah Hari") || String(val).includes("1/2");
+      if (legacyHalf) {
+        dayTypeSelect.value = LEAVE_DAY_MODE.HALF;
+        dayTypeSelect.disabled = true;
+        forcedHalfByType = true;
+      } else {
+        if (forcedHalfByType) dayTypeSelect.value = LEAVE_DAY_MODE.FULL;
+        dayTypeSelect.disabled = !val;
+        forcedHalfByType = false;
+      }
+      if (dayTypeHint) {
+        dayTypeHint.textContent = legacyHalf
+          ? "Jenis cuti ini memang setengah hari, durasi dikunci setengah hari."
+          : "Pilih Setengah Hari bila pengajuan hanya separuh hari kerja; tidak perlu membuat jenis cuti baru.";
+      }
+    };
+
+    const syncHalfDayPanel = () => {
+      const isHalf = isHalfDaySelected();
+      if (isHalf) {
+        dynWrap.classList.remove("hidden");
+        halfdayWrap.classList.remove("hidden");
+        if (tglMulai.value) tglSelesai.value = tglMulai.value;
+        syncHalfdayTimes();
+        return;
+      }
+      halfdayWrap.classList.add("hidden");
+      const otherDynamic = (uploadWrap && !uploadWrap.classList.contains("hidden"))
+        || (subcatWrap && !subcatWrap.classList.contains("hidden"));
+      if (!otherDynamic) dynWrap.classList.add("hidden");
+    };
+
+    if (dayTypeSelect) {
+      dayTypeSelect.onchange = () => {
+        syncHalfDayPanel();
+        calcDays();
+        checkQuotaAndAlert();
+      };
+    }
 
     function syncHalfdayTimes() {
       const selectedSesi = document.querySelector('input[name="fc_halfday_session"]:checked')?.value || "Cuti Pagi";
@@ -540,8 +597,7 @@ export async function mount(container, { session }) {
         if (detailEl) detailEl.textContent = "";
         return 0;
       }
-      const val = catSelect.value || "";
-      if (val.includes("Setengah Hari") || val.includes("1/2")) {
+      if (isHalfDaySelected()) {
         tglSelesai.value = tglMulai.value;
         txtDurasi.value = "0.5 Hari Kerja";
         if (detailEl) detailEl.innerHTML = `<span class="text-blue-600 font-medium">Cuti Setengah Hari (0.5 Hari Kerja)</span>`;
@@ -581,7 +637,7 @@ export async function mount(container, { session }) {
         return;
       }
 
-      const isHalf = val.includes("Setengah Hari") || val.includes("1/2");
+      const isHalf = isHalfDaySelected();
       const durasiNum = isHalf ? 0.5 : (countLeaveWorkingDays(tglMulai.value, tglSelesai.value, calendarEvents) || (parseFloat(txtDurasi.value) || 0));
 
       // 1. CEK KETENTUAN MASA KERJA (AUTO REJECT JIKA MELEBIHI BATAS MAKSIMAL)
@@ -805,15 +861,18 @@ export async function mount(container, { session }) {
     // Handle Dynamic Category Change & Rules
     catSelect.onchange = () => {
       const val = catSelect.value || "";
+      const catObj = leaveCategories.find(c => c.id === val || c.name === val) || {};
       dynWrap.classList.add("hidden");
       halfdayWrap.classList.add("hidden");
       subcatWrap.classList.add("hidden");
       uploadWrap.classList.add("hidden");
       fileInput.required = false;
 
+      syncDayTypeFromCategory(val, catObj);
+
       calcDays();
 
-      const isHalfDay = val.includes("Setengah Hari") || val.includes("1/2");
+      const isHalfDay = isHalfDaySelected();
       if (isHalfDay) {
         dynWrap.classList.remove("hidden");
         halfdayWrap.classList.remove("hidden");
@@ -880,7 +939,7 @@ export async function mount(container, { session }) {
       const catVal = catSelect.value;
       const catObj = leaveCategories.find(c => c.id === catVal || c.name === catVal) || {};
       const catName = catObj.name || catObj.id || catVal;
-      const isHalfDay = catName.includes("Setengah Hari") || catName.includes("1/2");
+      const isHalfDay = isHalfDaySelected();
       const isAlphaCategory = catObj.discipline_impact === true || catVal.startsWith("A -") || catName.toLowerCase().includes("alfa");
 
       let count = 0;
@@ -1017,6 +1076,9 @@ export async function mount(container, { session }) {
           tanggal_mulai: tglMulai.value,
           tanggal_selesai: isHalfDay ? tglMulai.value : tglSelesai.value,
           jumlah_hari: count,
+          isHalfDay,
+          is_half_day: isHalfDay,
+          tipe_hari: isHalfDay ? "Setengah Hari" : "Hari Penuh",
           pejabat_pengganti: document.getElementById("fc-pengganti").value,
           no_telepon: document.getElementById("fc-phone").value.trim(),
           alasan: document.getElementById("fc-alasan").value.trim(),
@@ -1058,6 +1120,9 @@ export async function mount(container, { session }) {
             tanggal_mulai: tglMulai.value,
             tanggal_akhir: isHalfDay ? tglMulai.value : tglSelesai.value,
             jumlah_hari: count,
+            isHalfDay,
+            is_half_day: isHalfDay,
+            tipe_hari: isHalfDay ? "Setengah Hari" : "Hari Penuh",
             alasan: document.getElementById("fc-alasan").value.trim(),
             pejabat_pengganti: document.getElementById("fc-pengganti").value,
             no_telepon: document.getElementById("fc-phone").value.trim(),

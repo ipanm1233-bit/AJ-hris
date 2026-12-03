@@ -515,6 +515,12 @@ async function processAction(row, action, note, session, recommendedBudget = nul
  if (diff > 0) multiplier = diff;
  }
  const totalDeduction = rule.count * multiplier;
+ const isHalfDayLeave = Boolean(
+  row.isHalfDay || row.is_half_day ||
+  row.detail?.isHalfDay || row.detail?.is_half_day ||
+  Number(row.detail?.jumlah_hari ?? row.detail?.count) === 0.5 ||
+  totalDeduction === 0.5
+ );
  
  const isPotongGaji = row.is_potong_gaji || row.potong_gaji || (row.detail && (row.detail.is_potong_gaji || row.detail.potong_gaji)) || (row.kategori_cuti || "").includes("Potong Gaji");
       const potongGajiHari = row.potong_gaji_hari || (row.detail && row.detail.potong_gaji_hari) || multiplier;
@@ -531,6 +537,9 @@ async function processAction(row, action, note, session, recommendedBudget = nul
         cabang: row.detail.cabang || "-", 
         type_cuti: jenisVal,
         potong_jatah: isPotongGaji ? "Potong Gaji" : (rule ? rule.jenis : getCutiDeductionCategory({ type_cuti: jenisVal }).category),
+        isHalfDay: isHalfDayLeave,
+        is_half_day: isHalfDayLeave,
+        tipe_hari: isHalfDayLeave ? "Setengah Hari" : "Hari Penuh",
         is_potong_gaji: isPotongGaji,
         potong_gaji_hari: isPotongGaji ? potongGajiHari : 0,
         payroll_consent: Boolean(row.payroll_consent || row.detail?.payroll_consent),

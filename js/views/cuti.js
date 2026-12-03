@@ -4,7 +4,7 @@ import { avatar, emptyState, skeletonRows, badge } from "../components.js";
 import { FULL_ACCESS_ROLES, ATASAN_VIEW_ROLES, getBawahanNames, hasPermission } from "../auth.js";
 import { COMPANY_NAME, logoImgTag, isoDocHeaderTable } from "../branding.js";
 import { generateCutiDocViaGAS, uploadFileToDrive } from "../gas-integration.js";
-import { isSickLeave, isDoctorCertifiedSickLeave, resolveEffectiveLeaveDeduction } from "../leave-policy.mjs";
+import { isSickLeave, isDoctorCertifiedSickLeave, resolveEffectiveLeaveDeduction, isLegacyHalfDayLeave, resolveLeaveDayMode, LEAVE_DAY_MODE } from "../leave-policy.mjs";
 import { leaveInputDate, leaveInputDisplay, matchesLeaveExportPeriod } from "../leave-export.mjs";
 import { resolveLeaveBranchScope, filterEmployeesForLeaveBranch, filterLeaveRowsForBranch, filterLeaveRowsForEmployees } from "../leave-scope.mjs";
 
@@ -57,15 +57,8 @@ function leaveFormContact(employee, data = {}, fallback = "-") {
 
 export function checkIsHalfDay(cfgOrNameOrId) {
   if (!cfgOrNameOrId) return false;
-  if (typeof cfgOrNameOrId === "object") {
-    if (cfgOrNameOrId.count === 0.5 || parseFloat(cfgOrNameOrId.count) === 0.5) return true;
-    if (cfgOrNameOrId.jumlah_hari === 0.5 || parseFloat(cfgOrNameOrId.jumlah_hari) === 0.5) return true;
-    if (cfgOrNameOrId.isHalfDay || cfgOrNameOrId.is_half_day) return true;
-    const str = `${cfgOrNameOrId.id || ''} ${cfgOrNameOrId.name || ''} ${cfgOrNameOrId.type_cuti || ''} ${cfgOrNameOrId.jenis_cuti || ''} ${cfgOrNameOrId.kategori_cuti || ''}`.toLowerCase();
-    return str.includes("setengah") || str.includes("1/2") || str.includes("half") || cfgOrNameOrId.id === "CT-02";
-  }
-  const str = String(cfgOrNameOrId).toLowerCase();
-  return str.includes("setengah") || str.includes("1/2") || str.includes("half") || str === "ct-02";
+  if (typeof cfgOrNameOrId === "object") return isLegacyHalfDayLeave(cfgOrNameOrId);
+  return isLegacyHalfDayLeave({ name: String(cfgOrNameOrId) });
 }
 
 export async function mount(container, { session }) {
@@ -1601,6 +1594,8 @@ export async function mount(container, { session }) {
     }
 
     const empTenure = getEmployeeTenureInfo(k);
+    const rowIsHalf = checkIsHalfDay(row) || checkIsHalfDay(row.type_cuti);
+    const typeIsHalf = checkIsHalfDay(row.type_cuti);
 
     openModal({
       title: `Edit Riwayat Cuti — ${escapeHtml(k.nama_karyawan)}`,
@@ -1624,7 +1619,7 @@ export async function mount(container, { session }) {
           </div>
 
           <!-- INPUT JAM CUTI SETENGAH HARI (EDIT) -->
-          <div id="wrap-edit-jam" class="${checkIsHalfDay(row) || checkIsHalfDay(row.type_cuti) ? '' : 'hidden'} p-3 bg-amber-50/90 border border-amber-300 rounded-xl space-y-2">
+          <div id="wrap-edit-jam" class="${rowIsHalf ? '' : 'hidden'} p-3 bg-amber-50/90 border border-amber-300 rounded-xl space-y-2">
             <div class="flex items-center justify-between">
               <span class="text-xs font-bold text-amber-900 flex items-center gap-1.5"><i class="fa-solid fa-clock text-amber-700"></i> Jam Cuti Setengah Hari</span>
               <span class="text-[10px] font-bold text-blue-700 bg-blue-100 px-2 py-0.5 rounded border border-blue-200">0.5 Hari Kerja</span>
@@ -1644,9 +1639,19 @@ export async function mount(container, { session }) {
           <!-- PERINGATAN MELEBIHI KETENTUAN MASA KERJA -->
           <div id="edit-tenure-warning" class="hidden"></div>
 
-          <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">Jenis Cuti</label>
-            <select id="edit-jenis" required class="w-full px-3 py-2 text-sm border rounded-lg outline-none bg-white focus:border-maroon-400">${optLeaveTypes}</select>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">Jenis Cuti</label>
+              <select id="edit-jenis" required class="w-full px-3 py-2 text-sm border rounded-lg outline-none bg-white focus:border-maroon-400">${optLeaveTypes}</select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">Durasi Cuti</label>
+              <select id="edit-durasi" class="w-full px-3 py-2 text-sm border rounded-lg outline-none bg-white focus:border-maroon-400 font-semibold" ${typeIsHalf ? "disabled" : ""}>
+                <option value="full" ${rowIsHalf ? "" : "selected"}>Hari Penuh (1.0 hari)</option>
+                <option value="half" ${rowIsHalf ? "selected" : ""}>Setengah Hari (0.5 hari)</option>
+              </select>
+              <p id="edit-durasi-hint" class="text-[10px] text-slate-400 mt-1">${typeIsHalf ? "Jenis cuti ini memang setengah hari, durasi dikunci." : "Ubah durasi tanpa harus mengganti jenis cuti."}</p>
+            </div>
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-600 mb-1">Keterangan / Alasan</label>
@@ -1675,6 +1680,8 @@ export async function mount(container, { session }) {
       `,
       onMount: (m2) => {
         const selJenis = m2.querySelector("#edit-jenis");
+        const selDurasi = m2.querySelector("#edit-durasi");
+        const editDurasiHint = m2.querySelector("#edit-durasi-hint");
         const selPotong = m2.querySelector("#edit-potong-jatah");
         const inMulai = m2.querySelector("#edit-tanggal");
         const inAkhir = m2.querySelector("#edit-tanggal-selesai");
@@ -1686,10 +1693,30 @@ export async function mount(container, { session }) {
         const inEditJamKeluar = m2.querySelector("#edit-jam-keluar");
         const inEditJamKembali = m2.querySelector("#edit-jam-kembali");
 
+        let forcedHalfByType = typeIsHalf;
+        const editIsHalf = () => (selDurasi ? selDurasi.value === "half" : rowIsHalf);
+        const syncEditDayType = (cfgValue, cfgText) => {
+          if (!selDurasi) return;
+          const legacyHalf = checkIsHalfDay(cfgValue) || checkIsHalfDay(cfgText);
+          if (legacyHalf) {
+            selDurasi.value = LEAVE_DAY_MODE.HALF;
+            selDurasi.disabled = true;
+            forcedHalfByType = true;
+          } else {
+            if (forcedHalfByType) selDurasi.value = LEAVE_DAY_MODE.FULL;
+            selDurasi.disabled = false;
+            forcedHalfByType = false;
+          }
+          if (editDurasiHint) {
+            editDurasiHint.textContent = legacyHalf
+              ? "Jenis cuti ini memang setengah hari, durasi dikunci."
+              : "Ubah durasi tanpa harus mengganti jenis cuti.";
+          }
+        };
+
         const updateEditDayCount = () => {
           if (!inMulai.value) return;
-          const opt = selJenis ? selJenis.options[selJenis.selectedIndex] : null;
-          const isHalf = checkIsHalfDay(selJenis ? selJenis.value : null) || (opt && opt.text && checkIsHalfDay(opt.text));
+          const isHalf = editIsHalf();
 
           if (isHalf) {
             if (wrapEditTglSelesai) wrapEditTglSelesai.classList.add("hidden");
@@ -1756,14 +1783,18 @@ export async function mount(container, { session }) {
         // Initial run
         updateEditDayCount();
 
-        if (selJenis && selPotong) {
+        if (selJenis) {
           selJenis.onchange = () => {
             const opt = selJenis.options[selJenis.selectedIndex];
-            if (opt && opt.dataset.potong) {
+            if (opt && opt.dataset.potong && selPotong) {
               selPotong.value = opt.dataset.potong;
             }
+            syncEditDayType(selJenis.value, opt ? opt.text : "");
             updateEditDayCount();
           };
+        }
+        if (selDurasi) {
+          selDurasi.onchange = updateEditDayCount;
         }
 
         m2.querySelector("#btn-edit-cuti-batal").onclick = () => {
@@ -1776,7 +1807,7 @@ export async function mount(container, { session }) {
           const form = m2.querySelector("#form-edit-cuti");
           if (!form.reportValidity()) return;
           const opt = selJenis ? selJenis.options[selJenis.selectedIndex] : null;
-          const isHalf = checkIsHalfDay(selJenis ? selJenis.value : null) || (opt && opt.text && checkIsHalfDay(opt.text));
+          const isHalf = editIsHalf();
           const typeCutiVal = opt ? opt.text : (row.type_cuti || "Cuti");
           const potongJatahVal = selPotong ? selPotong.value : (opt?.dataset.potong || row.potong_jatah || "Tahunan");
           const tglMulai = inMulai.value;
@@ -1960,15 +1991,23 @@ export async function mount(container, { session }) {
               <p class="text-xs text-blue-800 font-medium">*Formulir pengajuan ini akan otomatis dicetak ke PDF untuk ditandatangani setelah disimpan.</p>
             </div>
             
-            <div class="grid grid-cols-2 gap-4">
-              <div class="col-span-2 sm:col-span-1">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
                 <label class="block text-xs font-bold text-slate-600 mb-1">Jenis Cuti</label>
                 <select id="inp-jenis" required class="w-full px-3 py-2 text-sm border rounded-lg outline-none focus:border-maroon-400 bg-white">
                   <option value="">Pilih Jenis Cuti...</option>
                   ${optLeaveTypes}
                 </select>
               </div>
-              <div class="col-span-2 sm:col-span-1">
+              <div>
+                <label class="block text-xs font-bold text-slate-600 mb-1">Durasi Cuti</label>
+                <select id="inp-durasi" required disabled class="w-full px-3 py-2 text-sm border rounded-lg outline-none focus:border-maroon-400 bg-white font-semibold">
+                  <option value="full">Hari Penuh (1.0 hari)</option>
+                  <option value="half">Setengah Hari (0.5 hari)</option>
+                </select>
+                <p id="inp-durasi-hint" class="text-[10px] text-slate-400 mt-1">Pilih jenis cuti dulu, lalu tentukan apakah pengajuan ini satu hari penuh atau setengah hari.</p>
+              </div>
+              <div class="sm:col-span-2">
                 <label class="block text-xs font-bold text-slate-600 mb-1">Alamat / No HP Saat Cuti</label>
                 <input type="text" id="inp-kontak" value="${escapeHtml(leaveFormContact(k, {}, ''))}" class="w-full px-3 py-2 text-sm border rounded-lg outline-none focus:border-maroon-400">
               </div>
@@ -2313,6 +2352,8 @@ export async function mount(container, { session }) {
         wireRiwayatActions(m, k);
 
         const selJenis = m.querySelector("#inp-jenis");
+        const selDurasi = m.querySelector("#inp-durasi");
+        const durasiHint = m.querySelector("#inp-durasi-hint");
         const wrapTglAkhir = m.querySelector("#wrap-tgl-akhir");
         const wrapJam = m.querySelector("#wrap-jam");
         const selSesi = m.querySelector("#inp-sesi-cuti");
@@ -2332,6 +2373,30 @@ export async function mount(container, { session }) {
         const hrdTenureWarning = m.querySelector("#hrd-tenure-warning");
 
         let curCfg = null;
+        let forcedHalfByType = false;
+
+        // Durasi diambil dari pilihan pengguna. Jenis cuti hanya menentukan
+        // kategori pemotongan saldo, bukan lagi memaksa durasi 1 hari.
+        const isHalfDayInput = () => resolveLeaveDayMode(selDurasi ? selDurasi.value : "", curCfg) === LEAVE_DAY_MODE.HALF;
+
+        const syncDayTypeFromConfig = (cfg) => {
+          if (!selDurasi) return;
+          const legacyHalf = checkIsHalfDay(cfg);
+          if (legacyHalf) {
+            selDurasi.value = LEAVE_DAY_MODE.HALF;
+            selDurasi.disabled = true;
+            forcedHalfByType = true;
+          } else {
+            if (forcedHalfByType) selDurasi.value = LEAVE_DAY_MODE.FULL;
+            selDurasi.disabled = false;
+            forcedHalfByType = false;
+          }
+          if (durasiHint) {
+            durasiHint.textContent = legacyHalf
+              ? "Jenis cuti ini memang dikonfigurasi setengah hari (multiplier 0.5), sehingga durasi dikunci setengah hari."
+              : "Pilih Setengah Hari bila pengajuan hanya separuh hari kerja; tidak perlu membuat jenis cuti baru.";
+          }
+        };
 
         const updateCalculations = (recalculateDuration = true) => {
           if (!curCfg) {
@@ -2341,8 +2406,10 @@ export async function mount(container, { session }) {
             if (hrdTenureWarning) { hrdTenureWarning.classList.add("hidden"); hrdTenureWarning.innerHTML = ""; }
             return;
           }
-          const isHalf = checkIsHalfDay(curCfg);
+          const isHalf = isHalfDayInput();
           if (isHalf) {
+            wrapTglAkhir?.classList.add("hidden");
+            wrapJam?.classList.remove("hidden");
             inHari.value = 0.5;
             inHari.readOnly = true;
             if (inMulai.value && inAkhir) inAkhir.value = inMulai.value;
@@ -2352,6 +2419,8 @@ export async function mount(container, { session }) {
               wrapDaysInfo.innerHTML = `<span class="text-blue-700 font-bold bg-blue-50 px-2.5 py-1 rounded-md border border-blue-200 inline-flex items-center gap-1.5"><i class="fa-solid fa-clock"></i> Cuti Setengah Hari (0.5 Hari Kerja) • Jam ${jamK} s/d ${jamM} WIB</span>`;
             }
           } else {
+            wrapTglAkhir?.classList.remove("hidden");
+            wrapJam?.classList.add("hidden");
             if (inHari) inHari.readOnly = false;
             if (inMulai.value && inAkhir.value) {
               const detail = getLeaveWorkingDaysDetail(inMulai.value, inAkhir.value, calendarEvents);
@@ -2437,18 +2506,7 @@ export async function mount(container, { session }) {
             curCfg = { ...selectedCfg, potong: resolveEffectiveLeaveDeduction(selectedCfg) };
             wrapDokumenSakit?.classList.toggle("hidden", !isSickLeave(curCfg));
             if (!isSickLeave(curCfg) && inDokumenSakit) inDokumenSakit.value = "";
-            const isHalf = checkIsHalfDay(curCfg);
-            if (isHalf) {
-              wrapTglAkhir.classList.add("hidden");
-              wrapJam.classList.remove("hidden");
-              if (inMulai.value && inAkhir) inAkhir.value = inMulai.value;
-              inHari.value = 0.5;
-              inHari.readOnly = true;
-            } else {
-              wrapTglAkhir.classList.remove("hidden");
-              wrapJam.classList.add("hidden");
-              inHari.readOnly = false;
-            }
+            syncDayTypeFromConfig(curCfg);
             lblPotong.textContent = "Potong Jatah: " + curCfg.potong;
             const bolehCetak = leaveTypeAllowsForm(curCfg);
             if (btnSimpan) btnSimpan.textContent = bolehCetak ? "Simpan & Cetak PDF" : "Simpan Tanpa Cetak Form";
@@ -2465,8 +2523,12 @@ export async function mount(container, { session }) {
           };
         }
 
+        if (selDurasi) {
+          selDurasi.onchange = () => updateCalculations();
+        }
+
         if (inMulai) inMulai.onchange = () => {
-          if (curCfg && checkIsHalfDay(curCfg)) {
+          if (curCfg && isHalfDayInput()) {
             if (inAkhir) inAkhir.value = inMulai.value;
           }
           updateCalculations();
@@ -2500,7 +2562,7 @@ export async function mount(container, { session }) {
               return;
             }
 
-            const isHalf = checkIsHalfDay(curCfg);
+            const isHalf = isHalfDayInput();
             const tglAwal = inMulai.value;
             const tglAkhirVal = isHalf ? tglAwal : (inAkhir.value || tglAwal);
             const countVal = isHalf ? 0.5 : Number(inHari.value);
@@ -3242,7 +3304,7 @@ export async function mount(container, { session }) {
  size: "lg",
  bodyHtml: `
  <div class="mb-4 bg-slate-50 p-3 rounded-lg border border-slate-200">
- <p class="text-xs text-slate-600">Tambah atau ubah jenis cuti yang tersedia di formulir pengajuan. Nilai <strong>Multiplier</strong> adalah pengali jumlah pemotongan per hari (Contoh: Setengah Hari = 0.5, Izin Bebas = 0). Kolom <strong>Cetak Form</strong>: pilih <b>Tidak</b> jika jenis cuti ini tidak perlu menerbitkan / mencetak Form Cuti saat dicatat.</p>
+ <p class="text-xs text-slate-600">Tambah atau ubah jenis cuti yang tersedia di formulir pengajuan. Nilai <strong>Multiplier</strong> adalah pengali default pemotongan per hari untuk jenis cuti ini (Contoh: Setengah Hari = 0.5, Izin Bebas = 0). Saat input cuti, HRD kini dapat memilih durasi <strong>Hari Penuh</strong> atau <strong>Setengah Hari</strong> tanpa perlu membuat jenis cuti baru. Kolom <strong>Cetak Form</strong>: pilih <b>Tidak</b> jika jenis cuti ini tidak perlu menerbitkan / mencetak Form Cuti saat dicatat.</p>
  </div>
  <div class="border border-slate-200 rounded-lg overflow-hidden">
  <table class="w-full text-xs text-left" id="table-cfg-cuti">
