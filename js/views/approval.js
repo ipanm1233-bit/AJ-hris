@@ -10,6 +10,8 @@ const CUTI_RULES = {
   "S - Sakit dgn Surat Dokter": { jenis: "Tidak Dipotong", count: 0 }, 
   "S- - Sakit tanpa Surat Dokter": { jenis: "Tahunan", count: 1 },
   "CB - Cuti Bersama": { jenis: "Tahunan", count: 1 },
+  "CM - Cuti Melahirkan": { jenis: "Tidak Dipotong", count: 0, maternity: true },
+  "Cuti Melahirkan": { jenis: "Tidak Dipotong", count: 0, maternity: true },
   "C- - Potong Gaji": { jenis: "Potong Gaji", count: 1 },
   "C-1/2 - Potong Gaji Setengah Hari": { jenis: "Potong Gaji", count: 0.5 },
   "A - Alfa": { jenis: "Tidak Dipotong", count: 0, discipline_impact: true, salary_deduction_review: true },
@@ -515,6 +517,7 @@ async function processAction(row, action, note, session, recommendedBudget = nul
  if (diff > 0) multiplier = diff;
  }
  const totalDeduction = rule.count * multiplier;
+ const isMaternityLeave = rule.maternity === true || (/melahirkan/i.test(jenisVal) && !/istri/i.test(jenisVal));
  const isHalfDayLeave = Boolean(
   row.isHalfDay || row.is_half_day ||
   row.detail?.isHalfDay || row.detail?.is_half_day ||
@@ -549,7 +552,10 @@ async function processAction(row, action, note, session, recommendedBudget = nul
         discipline_impact: Boolean(rule.discipline_impact || row.discipline_impact || row.detail?.discipline_impact),
         salary_deduction_review_required: Boolean(rule.salary_deduction_review || row.salary_deduction_review_required || row.detail?.salary_deduction_review_required),
         keterangan_cuti: row.detail.alasan || row.detail.keterangan || (isPotongGaji ? "Cuti Potong Gaji (Unpaid Leave)" : "Disetujui by System"),
-        count: totalDeduction,
+        count: isMaternityLeave ? multiplier : totalDeduction,
+        jumlah_hari: multiplier,
+        is_maternity: isMaternityLeave,
+        rencana_kembali_kerja: row.detail?.rencana_kembali_kerja || row.rencana_kembali_kerja || null,
         tahun: new Date(tMulai).getFullYear(),
         bulan: BULAN_ID[new Date(tMulai).getMonth()]
       }, cutiDocId);

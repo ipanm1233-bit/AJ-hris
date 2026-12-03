@@ -3,6 +3,16 @@ import { fsGetAll, fsGetOwnedRecords, openModal, closeModal, toast, fmtDateShort
 import { uploadFileToDrive } from "../gas-integration.js";
 import { monthsSinceJoin } from "../leave-entitlement.mjs";
 import { isDoctorCertifiedSickLeave, isLegacyHalfDayLeave, resolveLeaveDayMode, LEAVE_DAY_MODE } from "../leave-policy.mjs";
+import {
+  MATERNITY_SELF_SERVICE_TYPE,
+  MATERNITY_POLICY,
+  MATERNITY_DOCUMENT_GROUPS,
+  isMaternityLeave,
+  buildMaternityChecklistSummaryHtml,
+  maternityEndDate,
+  maternityLeaveDays,
+  maternityReturnDate
+} from "../maternity-leave.mjs";
 import { badge } from "../components.js";
 
 const DEFAULT_LEAVE_TYPES = [
@@ -13,6 +23,7 @@ const DEFAULT_LEAVE_TYPES = [
   { id: "S - Sakit dgn Surat Dokter", name: "Sakit dengan Surat Dokter (Tidak Potong Cuti)", potong_jatah: "Tidak Dipotong", count: 0, need_file: true, file_label: "Surat Keterangan Dokter / RS" },
   { id: "S- - Sakit tanpa Surat Dokter", name: "Sakit tanpa Surat Dokter (Potong Cuti)", potong_jatah: "Tahunan", count: 1 },
   { id: "CB - Cuti Bersama", name: "Cuti Bersama", potong_jatah: "Tahunan", count: 1 },
+  { ...MATERNITY_SELF_SERVICE_TYPE },
   { id: "C- - Potong Gaji", name: "Cuti Potong Gaji / Unpaid Leave", potong_jatah: "Potong Gaji", count: 1 },
   { id: "C-1/2 - Potong Gaji Setengah Hari", name: "Cuti Potong Gaji Setengah Hari", potong_jatah: "Potong Gaji", count: 0.5, requires_payroll_consent: true },
   { id: "A - Alfa", name: "Alfa / Tidak Hadir Tanpa Keterangan", potong_jatah: "Tidak Dipotong", count: 0, discipline_impact: true, salary_deduction_review: true },
@@ -407,6 +418,27 @@ export async function mount(container, { session }) {
           </div>
         </div>
 
+        <!-- PAKET INFORMASI CUTI MELAHIRKAN -->
+        <div id="fc-maternity-wrap" class="hidden p-3.5 rounded-xl border-2 border-pink-300 bg-pink-50/70 space-y-2.5">
+          <div class="flex items-start gap-2.5">
+            <div class="w-8 h-8 rounded-xl bg-pink-200 text-pink-900 flex items-center justify-center shrink-0"><i class="fa-solid fa-baby"></i></div>
+            <div class="text-xs">
+              <div class="font-black text-pink-950 uppercase tracking-wide">Cuti Melahirkan — ${escapeHtml(MATERNITY_POLICY.regulation)}</div>
+              <p class="text-[11px] text-pink-900 mt-0.5 leading-relaxed">
+                Durasi <b>3 bulan (${MATERNITY_POLICY.baseDays} hari kalender)</b>, dapat diperpanjang maksimal 3 bulan dengan surat dokter.
+                Upah <b>100% bulan ke-1 s/d ke-4</b> dan <b>75% bulan ke-5 s/d ke-6</b>. Tidak memotong cuti tahunan.
+              </p>
+            </div>
+          </div>
+          <div>
+            <div class="text-[11px] font-bold text-pink-950 mb-1.5">Siapkan & serahkan dokumen berikut kepada HRD:</div>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-2">${buildMaternityChecklistSummaryHtml()}</div>
+          </div>
+          <div class="text-[11px] text-pink-900 bg-white/80 border border-pink-200 rounded-lg p-2">
+            <b>Wajib unggah:</b> Surat Keterangan Hamil dari dokter/bidan. Setelah melahirkan, lengkapi Surat Keterangan Melahirkan dan Akta Kelahiran paling lambat 7 hari kerja.
+          </div>
+        </div>
+
         <!-- DYNAMIC CONDITIONAL SECTION (Sub-Category, Half-Day & File Upload) -->
         <div id="fc-dynamic-wrap" class="space-y-3 p-3.5 bg-amber-50/80 border border-amber-200/80 rounded-xl hidden">
           <!-- HALF-DAY LEAVE INPUTS -->
@@ -510,6 +542,7 @@ export async function mount(container, { session }) {
     const dayTypeSelect = document.getElementById("fc-day-type");
     const dayTypeHint = document.getElementById("fc-day-type-hint");
     const dynWrap = document.getElementById("fc-dynamic-wrap");
+    const maternityWrap = document.getElementById("fc-maternity-wrap");
     const halfdayWrap = document.getElementById("fc-halfday-wrap");
     const subcatWrap = document.getElementById("fc-subcat-wrap");
     const subcatLabel = document.getElementById("fc-subcat-label");
@@ -529,9 +562,21 @@ export async function mount(container, { session }) {
 
     let forcedHalfByType = false;
     const isHalfDaySelected = () => (dayTypeSelect ? resolveLeaveDayMode(dayTypeSelect.value, {}) === LEAVE_DAY_MODE.HALF : false);
+    const isMaternitySelected = () => {
+      const val = catSelect ? catSelect.value || "" : "";
+      const catObj = leaveCategories.find(c => c.id === val || c.name === val) || {};
+      return isMaternityLeave(catObj) || isMaternityLeave(val);
+    };
 
     const syncDayTypeFromCategory = (val, catObj = {}) => {
       if (!dayTypeSelect) return;
+      if (isMaternityLeave(catObj) || isMaternityLeave(val)) {
+        dayTypeSelect.value = LEAVE_DAY_MODE.FULL;
+        dayTypeSelect.disabled = true;
+        forcedHalfByType = false;
+        if (dayTypeHint) dayTypeHint.textContent = "Cuti melahirkan selalu dihitung hari penuh (3 bulan) dan tidak memotong cuti tahunan.";
+        return;
+      }
       const legacyHalf = isLegacyHalfDayLeave(catObj) || String(val).includes("Setengah Hari") || String(val).includes("1/2");
       if (legacyHalf) {
         dayTypeSelect.value = LEAVE_DAY_MODE.HALF;
@@ -603,6 +648,13 @@ export async function mount(container, { session }) {
         if (detailEl) detailEl.innerHTML = `<span class="text-blue-600 font-medium">Cuti Setengah Hari (0.5 Hari Kerja)</span>`;
         return 0.5;
       }
+      if (isMaternitySelected()) {
+        if (!tglSelesai.value) tglSelesai.value = maternityEndDate(tglMulai.value, MATERNITY_POLICY.baseMonths);
+        const hariKalender = maternityLeaveDays(tglMulai.value, tglSelesai.value) || MATERNITY_POLICY.baseDays;
+        txtDurasi.value = `${MATERNITY_POLICY.baseDays} Hari Kalender (${MATERNITY_POLICY.baseMonths} Bulan)`;
+        if (detailEl) detailEl.innerHTML = `<span class="text-pink-700 font-semibold"><i class="fa-solid fa-baby"></i> Cuti Melahirkan: ${hariKalender} hari kalender</span> <span class="text-slate-500">(3 bulan, tidak memotong cuti tahunan)</span>`;
+        return hariKalender;
+      }
       if (!tglSelesai.value) {
         if (detailEl) detailEl.textContent = "";
         return 0;
@@ -641,7 +693,8 @@ export async function mount(container, { session }) {
       const durasiNum = isHalf ? 0.5 : (countLeaveWorkingDays(tglMulai.value, tglSelesai.value, calendarEvents) || (parseFloat(txtDurasi.value) || 0));
 
       // 1. CEK KETENTUAN MASA KERJA (AUTO REJECT JIKA MELEBIHI BATAS MAKSIMAL)
-      if (durasiNum > employeeTenure.maxLeaveDays) {
+      // Cuti melahirkan dikecualikan: durasinya mengikuti Pasal 41, bukan batas cuti bulanan.
+      if (!isMaternitySelected() && durasiNum > employeeTenure.maxLeaveDays) {
         warnWrap.classList.remove("hidden");
         warnWrap.innerHTML = `
           <div class="p-3.5 bg-rose-50 border-2 border-rose-500 rounded-xl space-y-2 text-left animate-pulse-once">
@@ -850,6 +903,9 @@ export async function mount(container, { session }) {
     }
 
     tglMulai.onchange = () => {
+      if (isMaternitySelected() && tglMulai.value) {
+        tglSelesai.value = maternityEndDate(tglMulai.value, MATERNITY_POLICY.baseMonths);
+      }
       calcDays();
       checkQuotaAndAlert();
     };
@@ -864,11 +920,18 @@ export async function mount(container, { session }) {
       const catObj = leaveCategories.find(c => c.id === val || c.name === val) || {};
       dynWrap.classList.add("hidden");
       halfdayWrap.classList.add("hidden");
+      maternityWrap?.classList.add("hidden");
       subcatWrap.classList.add("hidden");
       uploadWrap.classList.add("hidden");
       fileInput.required = false;
 
       syncDayTypeFromCategory(val, catObj);
+
+      const maternitySelected = isMaternityLeave(catObj) || isMaternityLeave(val);
+      if (maternitySelected) {
+        maternityWrap?.classList.remove("hidden");
+        if (tglMulai.value) tglSelesai.value = maternityEndDate(tglMulai.value, MATERNITY_POLICY.baseMonths);
+      }
 
       calcDays();
 
@@ -880,7 +943,14 @@ export async function mount(container, { session }) {
         syncHalfdayTimes();
       }
 
-      if (val.includes("Sakit dgn Surat Dokter") || val.includes("SAKIT_DOKTER") || val.startsWith("S -")) {
+      if (maternitySelected) {
+        dynWrap.classList.remove("hidden");
+        uploadWrap.classList.remove("hidden");
+        uploadLabel.textContent = "Upload Surat Keterangan Hamil dari Dokter/Bidan *";
+        uploadHint.textContent = "Wajib melampirkan surat keterangan hamil yang memuat usia kehamilan dan perkiraan tanggal lahir (HPL).";
+        fileInput.required = true;
+      }
+      else if (val.includes("Sakit dgn Surat Dokter") || val.includes("SAKIT_DOKTER") || val.startsWith("S -")) {
         dynWrap.classList.remove("hidden");
         uploadWrap.classList.remove("hidden");
         uploadLabel.textContent = "Upload Surat Keterangan Dokter / Klinik *";
@@ -940,19 +1010,24 @@ export async function mount(container, { session }) {
       const catObj = leaveCategories.find(c => c.id === catVal || c.name === catVal) || {};
       const catName = catObj.name || catObj.id || catVal;
       const isHalfDay = isHalfDaySelected();
+      const isMaternity = isMaternityLeave(catObj) || isMaternityLeave(catVal);
       const isAlphaCategory = catObj.discipline_impact === true || catVal.startsWith("A -") || catName.toLowerCase().includes("alfa");
 
       let count = 0;
       if (isHalfDay) {
         count = 0.5;
         tglSelesai.value = tglMulai.value;
+      } else if (isMaternity) {
+        if (!tglSelesai.value) tglSelesai.value = maternityEndDate(tglMulai.value, MATERNITY_POLICY.baseMonths);
+        count = maternityLeaveDays(tglMulai.value, tglSelesai.value) || MATERNITY_POLICY.baseDays;
       } else {
         count = countLeaveWorkingDays(tglMulai.value, tglSelesai.value, calendarEvents);
         if (count === 0) count = 1;
       }
 
       // KETENTUAN MASA KERJA - AUTO REJECT IF EXCEEDED
-      const isAutoReject = count > employeeTenure.maxLeaveDays;
+      // Cuti melahirkan mengikuti Pasal 41 (3 bulan), bukan batas cuti bulanan.
+      const isAutoReject = !isMaternity && count > employeeTenure.maxLeaveDays;
       if (isAutoReject) {
         const confirmAutoReject = await confirmDialog(
           ` PERINGATAN AUTO REJECT SISTEM\n\n` +
@@ -1079,6 +1154,9 @@ export async function mount(container, { session }) {
           isHalfDay,
           is_half_day: isHalfDay,
           tipe_hari: isHalfDay ? "Setengah Hari" : "Hari Penuh",
+          is_maternity: isMaternity,
+          maternity_documents_required: isMaternity ? MATERNITY_DOCUMENT_GROUPS.flatMap(g => g.items.filter(i => i.required).map(i => i.id)) : null,
+          rencana_kembali_kerja: isMaternity ? maternityReturnDate(tglMulai.value, MATERNITY_POLICY.baseMonths) : null,
           pejabat_pengganti: document.getElementById("fc-pengganti").value,
           no_telepon: document.getElementById("fc-phone").value.trim(),
           alasan: document.getElementById("fc-alasan").value.trim(),
@@ -1123,6 +1201,8 @@ export async function mount(container, { session }) {
             isHalfDay,
             is_half_day: isHalfDay,
             tipe_hari: isHalfDay ? "Setengah Hari" : "Hari Penuh",
+            is_maternity: isMaternity,
+            rencana_kembali_kerja: isMaternity ? maternityReturnDate(tglMulai.value, MATERNITY_POLICY.baseMonths) : null,
             alasan: document.getElementById("fc-alasan").value.trim(),
             pejabat_pengganti: document.getElementById("fc-pengganti").value,
             no_telepon: document.getElementById("fc-phone").value.trim(),

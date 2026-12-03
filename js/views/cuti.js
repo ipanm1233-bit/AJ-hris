@@ -5,6 +5,20 @@ import { FULL_ACCESS_ROLES, ATASAN_VIEW_ROLES, getBawahanNames, hasPermission } 
 import { COMPANY_NAME, logoImgTag, isoDocHeaderTable } from "../branding.js";
 import { generateCutiDocViaGAS, uploadFileToDrive } from "../gas-integration.js";
 import { isSickLeave, isDoctorCertifiedSickLeave, resolveEffectiveLeaveDeduction, isLegacyHalfDayLeave, resolveLeaveDayMode, LEAVE_DAY_MODE } from "../leave-policy.mjs";
+import {
+  MATERNITY_LEAVE_TYPE,
+  MATERNITY_POLICY,
+  MATERNITY_DOCUMENT_GROUPS,
+  isMaternityLeave,
+  buildMaternityChecklistSummaryHtml,
+  buildMaternityLeaveFormHtml,
+  buildMaternityCertificateHtml,
+  buildMaternityChecklistHtml,
+  buildMaternityDocumentPackageHtml,
+  maternityEndDate,
+  maternityLeaveDays,
+  maternityReturnDate
+} from "../maternity-leave.mjs";
 import { leaveInputDate, leaveInputDisplay, matchesLeaveExportPeriod } from "../leave-export.mjs";
 import { resolveLeaveBranchScope, filterEmployeesForLeaveBranch, filterLeaveRowsForBranch, filterLeaveRowsForEmployees } from "../leave-scope.mjs";
 
@@ -16,6 +30,7 @@ const DEFAULT_LEAVE_TYPES = [
  { id: "S", name: "Sakit dgn Surat Dokter", potong: "Tidak Dipotong", count: 0 },
  { id: "S-", name: "Sakit tanpa Surat Dokter", potong: "Tahunan", count: 1 },
  { id: "CB", name: "Cuti Bersama", potong: "Tahunan", count: 1 },
+ { ...MATERNITY_LEAVE_TYPE },
  { id: "C-", name: "Cuti Potong Gaji", potong: "Potong Gaji", count: 1 },
  { id: "C-1/2", name: "Cuti Potong Gaji Setengah Hari", potong: "Potong Gaji", count: 0.5, requires_payroll_consent: true },
  { id: "A", name: "Alfa", potong: "Tidak Dipotong", count: 0, discipline_impact: true, salary_deduction_review: true },
@@ -86,6 +101,10 @@ export async function mount(container, { session }) {
  </div>
  <div class="flex flex-wrap items-center gap-2">
  ${canManage ? `
+ <button id="btn-maternity-package" class="bg-pink-600 hover:bg-pink-700 text-white px-3.5 py-2 rounded-lg text-xs font-bold transition shadow-sm flex items-center gap-2">
+ <i class="fa-solid fa-baby"></i>
+ Paket Cuti Melahirkan
+ </button>
  <button id="btn-setting-cuti" class="bg-slate-800 hover:bg-slate-900 text-white px-3.5 py-2 rounded-lg text-xs font-bold transition shadow-sm flex items-center gap-2">
  <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
  Atur Jenis Cuti
@@ -2025,6 +2044,34 @@ export async function mount(container, { session }) {
             </div>
             <div id="wrap-working-days-info" class="text-[11px] text-slate-500 -mt-2 mb-1"></div>
 
+            <!-- PAKET DOKUMEN CUTI MELAHIRKAN -->
+            <div id="wrap-maternity" class="hidden p-3.5 rounded-xl border-2 border-pink-300 bg-pink-50/70 space-y-3">
+              <div class="flex items-start gap-2.5 pb-2 border-b border-pink-200">
+                <div class="w-8 h-8 rounded-xl bg-pink-200 text-pink-900 flex items-center justify-center shrink-0">
+                  <i class="fa-solid fa-baby"></i>
+                </div>
+                <div class="text-xs">
+                  <div class="font-black text-pink-950 uppercase tracking-wide">Cuti Melahirkan — ${escapeHtml(MATERNITY_POLICY.regulation)}</div>
+                  <p class="text-[11px] text-pink-900 mt-0.5 leading-relaxed">
+                    Durasi <b>3 bulan (${MATERNITY_POLICY.baseDays} hari kalender)</b>, dapat diperpanjang maksimal 3 bulan dengan surat dokter.
+                    Upah <b>100% bulan ke-1 s/d ke-4</b> dan <b>75% bulan ke-5 s/d ke-6</b>. Tidak memotong cuti tahunan.
+                  </p>
+                </div>
+              </div>
+              <div>
+                <div class="text-[11px] font-bold text-pink-950 mb-1.5">Dokumen yang harus disiapkan & diserahkan:</div>
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-2">
+                  ${buildMaternityChecklistSummaryHtml()}
+                </div>
+              </div>
+              <div class="flex flex-wrap gap-2 pt-1">
+                <button type="button" id="btn-mat-form" class="bg-pink-600 hover:bg-pink-700 text-white px-3 py-1.5 rounded-lg text-[11px] font-bold transition"><i class="fa-solid fa-file-lines mr-1"></i> Formulir</button>
+                <button type="button" id="btn-mat-cert" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-[11px] font-bold transition"><i class="fa-solid fa-file-signature mr-1"></i> Surat Keterangan</button>
+                <button type="button" id="btn-mat-checklist" class="bg-slate-700 hover:bg-slate-800 text-white px-3 py-1.5 rounded-lg text-[11px] font-bold transition"><i class="fa-solid fa-list-check mr-1"></i> Checklist</button>
+                <button type="button" id="btn-mat-package" class="bg-white border border-pink-300 text-pink-800 hover:bg-pink-100 px-3 py-1.5 rounded-lg text-[11px] font-bold transition"><i class="fa-solid fa-file-pdf mr-1"></i> Unduh Paket PDF</button>
+              </div>
+            </div>
+
             <!-- PERINGATAN MELEBIHI KETENTUAN MASA KERJA -->
             <div id="hrd-tenure-warning" class="hidden"></div>
 
@@ -2356,6 +2403,7 @@ export async function mount(container, { session }) {
         const durasiHint = m.querySelector("#inp-durasi-hint");
         const wrapTglAkhir = m.querySelector("#wrap-tgl-akhir");
         const wrapJam = m.querySelector("#wrap-jam");
+        const wrapMaternity = m.querySelector("#wrap-maternity");
         const selSesi = m.querySelector("#inp-sesi-cuti");
         const inJamKeluar = m.querySelector("#inp-jam-keluar");
         const inJamKembali = m.querySelector("#inp-jam-kembali");
@@ -2380,6 +2428,17 @@ export async function mount(container, { session }) {
         const isHalfDayInput = () => resolveLeaveDayMode(selDurasi ? selDurasi.value : "", curCfg) === LEAVE_DAY_MODE.HALF;
 
         const syncDayTypeFromConfig = (cfg) => {
+          if (isMaternityLeave(cfg)) {
+            forcedHalfByType = false;
+            if (selDurasi) {
+              selDurasi.value = LEAVE_DAY_MODE.FULL;
+              selDurasi.disabled = true;
+            }
+            if (durasiHint) {
+              durasiHint.textContent = "Cuti melahirkan selalu dihitung hari penuh (3 bulan) dan tidak memotong cuti tahunan.";
+            }
+            return;
+          }
           if (!selDurasi) return;
           const legacyHalf = checkIsHalfDay(cfg);
           if (legacyHalf) {
@@ -2407,6 +2466,7 @@ export async function mount(container, { session }) {
             return;
           }
           const isHalf = isHalfDayInput();
+          const isMaternity = isMaternityLeave(curCfg);
           if (isHalf) {
             wrapTglAkhir?.classList.add("hidden");
             wrapJam?.classList.remove("hidden");
@@ -2417,6 +2477,22 @@ export async function mount(container, { session }) {
             const jamM = inJamKembali ? inJamKembali.value : "12:00";
             if (wrapDaysInfo) {
               wrapDaysInfo.innerHTML = `<span class="text-blue-700 font-bold bg-blue-50 px-2.5 py-1 rounded-md border border-blue-200 inline-flex items-center gap-1.5"><i class="fa-solid fa-clock"></i> Cuti Setengah Hari (0.5 Hari Kerja) • Jam ${jamK} s/d ${jamM} WIB</span>`;
+            }
+          } else if (isMaternity) {
+            wrapTglAkhir?.classList.remove("hidden");
+            wrapJam?.classList.add("hidden");
+            if (inHari) inHari.readOnly = false;
+            if (inMulai.value && !inAkhir.value) inAkhir.value = maternityEndDate(inMulai.value, MATERNITY_POLICY.baseMonths);
+            if (inMulai.value && inAkhir.value) {
+              const hariKalender = maternityLeaveDays(inMulai.value, inAkhir.value);
+              if (recalculateDuration) inHari.value = hariKalender || MATERNITY_POLICY.baseDays;
+              if (wrapDaysInfo) {
+                const kembali = maternityReturnDate(inMulai.value, MATERNITY_POLICY.baseMonths);
+                wrapDaysInfo.innerHTML = `<span class="text-pink-700 font-bold bg-pink-50 px-2.5 py-1 rounded-md border border-pink-200 inline-flex items-center gap-1.5"><i class="fa-solid fa-baby"></i> Cuti Melahirkan (${MATERNITY_POLICY.baseMonths} bulan • ${inHari.value} hari kalender)</span> <span class="text-slate-500">Rencana kembali bekerja: <b>${escapeHtml(kembali || "-")}</b></span>`;
+              }
+            } else {
+              if (recalculateDuration) inHari.value = MATERNITY_POLICY.baseDays;
+              if (wrapDaysInfo) wrapDaysInfo.textContent = "Isi tanggal mulai untuk menghitung otomatis 3 bulan cuti melahirkan.";
             }
           } else {
             wrapTglAkhir?.classList.remove("hidden");
@@ -2441,9 +2517,9 @@ export async function mount(container, { session }) {
 
           const countVal = isHalf ? 0.5 : (parseFloat(inHari.value) || 0);
 
-          // Cek peringatan ketentuan masa kerja
+          // Cek peringatan ketentuan masa kerja (cuti melahirkan dikecualikan)
           if (hrdTenureWarning) {
-            if (countVal > empTenure.maxLeaveDays) {
+            if (countVal > empTenure.maxLeaveDays && !isMaternity) {
               hrdTenureWarning.classList.remove("hidden");
               hrdTenureWarning.innerHTML = `
                 <div class="p-3.5 bg-rose-50 border-2 border-rose-500 rounded-xl space-y-2 text-left">
@@ -2507,6 +2583,7 @@ export async function mount(container, { session }) {
             wrapDokumenSakit?.classList.toggle("hidden", !isSickLeave(curCfg));
             if (!isSickLeave(curCfg) && inDokumenSakit) inDokumenSakit.value = "";
             syncDayTypeFromConfig(curCfg);
+            wrapMaternity?.classList.toggle("hidden", !isMaternityLeave(curCfg));
             lblPotong.textContent = "Potong Jatah: " + curCfg.potong;
             const bolehCetak = leaveTypeAllowsForm(curCfg);
             if (btnSimpan) btnSimpan.textContent = bolehCetak ? "Simpan & Cetak PDF" : "Simpan Tanpa Cetak Form";
@@ -2528,7 +2605,9 @@ export async function mount(container, { session }) {
         }
 
         if (inMulai) inMulai.onchange = () => {
-          if (curCfg && isHalfDayInput()) {
+          if (curCfg && isMaternityLeave(curCfg) && inMulai.value) {
+            if (inAkhir) inAkhir.value = maternityEndDate(inMulai.value, MATERNITY_POLICY.baseMonths);
+          } else if (curCfg && isHalfDayInput()) {
             if (inAkhir) inAkhir.value = inMulai.value;
           }
           updateCalculations();
@@ -2550,6 +2629,53 @@ export async function mount(container, { session }) {
         }
         if (inJamKeluar) inJamKeluar.onchange = updateCalculations;
         if (inJamKembali) inJamKembali.onchange = updateCalculations;
+
+        // ---- PAKET DOKUMEN CUTI MELAHIRKAN (FORM, SURAT KETERANGAN, CHECKLIST) ----
+        const maternityDocData = () => {
+          const mulai = inMulai?.value || new Date().toISOString().slice(0, 10);
+          return {
+            namaKaryawan: k.nama_karyawan,
+            nik: k.nik || k.nik_karyawan || "-",
+            jabatan: k.jabatan || "-",
+            divisi: k.divisi || "-",
+            cabang: k.cabang || "-",
+            noHp: k.no_hp_aktif || k.no_hp || "-",
+            alamat: k.alamat || k.alamat_domisili || "-",
+            tglMulai: mulai,
+            tglSelesai: inAkhir?.value || maternityEndDate(mulai, MATERNITY_POLICY.baseMonths),
+            jumlahHari: inHari?.value || null,
+            hpl: "",
+            namaSuami: "",
+            pejabatPengganti: "",
+            catatan: inAlasan?.value || "",
+            namaAtasan: "",
+            namaHrd: session?.nama || session?.username || "",
+            tglPengajuan: new Date().toISOString().slice(0, 10)
+          };
+        };
+        const downloadMaternityDoc = async (kind) => {
+          const data = maternityDocData();
+          const safeName = String(k.nama_karyawan || "Karyawan").replace(/[^a-zA-Z0-9_-]/g, "_");
+          try {
+            if (kind === "form") {
+              await downloadHtmlAsPdf(buildMaternityLeaveFormHtml(data), `Formulir_Cuti_Melahirkan_${safeName}.pdf`);
+            } else if (kind === "cert") {
+              await downloadHtmlAsPdf(buildMaternityCertificateHtml(data), `Surat_Keterangan_Cuti_Melahirkan_${safeName}.pdf`);
+            } else if (kind === "checklist") {
+              await downloadHtmlAsPdf(buildMaternityChecklistHtml(data), `Checklist_Dokumen_Cuti_Melahirkan_${safeName}.pdf`);
+            } else {
+              await downloadHtmlAsPdf(buildMaternityDocumentPackageHtml(data), `Paket_Cuti_Melahirkan_${safeName}.pdf`);
+            }
+            toast("Dokumen cuti melahirkan berhasil diunduh", "success");
+          } catch (err) {
+            console.error("Gagal membuat dokumen cuti melahirkan:", err);
+            toast("Gagal membuat dokumen: " + err.message, "error");
+          }
+        };
+        m.querySelector("#btn-mat-form")?.addEventListener("click", () => downloadMaternityDoc("form"));
+        m.querySelector("#btn-mat-cert")?.addEventListener("click", () => downloadMaternityDoc("cert"));
+        m.querySelector("#btn-mat-checklist")?.addEventListener("click", () => downloadMaternityDoc("checklist"));
+        m.querySelector("#btn-mat-package")?.addEventListener("click", () => downloadMaternityDoc("package"));
 
         m.querySelector("#btn-modal-batal").onclick = closeModal;
 
@@ -2591,7 +2717,7 @@ export async function mount(container, { session }) {
               return;
             }
 
-            if (countVal > empTenure.maxLeaveDays) {
+            if (countVal > empTenure.maxLeaveDays && !isMaternityLeave(curCfg)) {
               const confirmOver = await confirmDialog(
                 ` PERINGATAN KETENTUAN CUTI (SK MASA KERJA)\n\n` +
                 `Sesuai Tabel Tambahan Cuti Penghargaan Masa Kerja:\n` +
@@ -2664,6 +2790,9 @@ export async function mount(container, { session }) {
               alpha_days: isAlphaRecord ? countVal : 0,
               discipline_impact: isAlphaRecord,
               salary_deduction_review_required: isAlphaRecord,
+              is_maternity: isMaternityLeave(curCfg),
+              maternity_documents_required: isMaternityLeave(curCfg) ? MATERNITY_DOCUMENT_GROUPS.flatMap(g => g.items.filter(i => i.required).map(i => i.id)) : null,
+              rencana_kembali_kerja: isMaternityLeave(curCfg) ? maternityReturnDate(tglAwal, MATERNITY_POLICY.baseMonths) : null,
               createdAt: new Date().toISOString(),
               diinput_oleh: session?.nama || session?.username || "HRD"
             };
@@ -3297,6 +3426,138 @@ export async function mount(container, { session }) {
     await downloadHtmlAsPdf(html, `Form_Cuti_${cleanEmpName}.pdf`);
     toast("PDF berhasil diunduh!", "success");
   }
+
+ container.querySelector("#btn-maternity-package")?.addEventListener("click", () => {
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const empOptions = allKaryawan
+    .slice()
+    .sort((a, b) => String(a.nama_karyawan || "").localeCompare(String(b.nama_karyawan || ""), "id"))
+    .map(emp => `<option value="${escapeHtml(emp.id || emp.nik || emp.nama_karyawan)}">${escapeHtml(emp.nama_karyawan || "-")} — ${escapeHtml(emp.jabatan || "-")} (${escapeHtml(emp.cabang || "-")})</option>`)
+    .join("");
+
+  openModal({
+    title: "Paket Dokumen Cuti Melahirkan",
+    size: "xl",
+    bodyHtml: `
+      <div class="space-y-3 text-left">
+        <div class="p-3 rounded-xl border border-pink-200 bg-pink-50/70 text-xs text-pink-950 leading-relaxed">
+          <div class="font-black uppercase tracking-wide flex items-center gap-1.5"><i class="fa-solid fa-baby"></i> ${escapeHtml(MATERNITY_POLICY.regulation)}</div>
+          <p class="mt-1">Durasi <b>3 bulan (${MATERNITY_POLICY.baseDays} hari kalender)</b> dan dapat diperpanjang maksimal 3 bulan dengan surat dokter. Upah <b>100% bulan ke-1 s/d ke-4</b> dan <b>75% bulan ke-5 s/d ke-6</b>. Cuti ini tidak mengurangi cuti tahunan.</p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-bold text-slate-600 mb-1">Pilih Karyawan</label>
+            <select id="mat-emp" class="w-full px-3 py-2 text-sm border rounded-lg outline-none bg-white focus:border-pink-400">
+              <option value="">-- Pilih Karyawan --</option>
+              ${empOptions}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Tanggal Mulai Cuti</label>
+            <input type="date" id="mat-mulai" value="${todayIso}" class="w-full px-3 py-2 text-sm border rounded-lg outline-none focus:border-pink-400">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Tanggal Selesai Cuti</label>
+            <input type="date" id="mat-selesai" value="${maternityEndDate(todayIso, MATERNITY_POLICY.baseMonths)}" class="w-full px-3 py-2 text-sm border rounded-lg outline-none focus:border-pink-400">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Perkiraan Tanggal Lahir (HPL)</label>
+            <input type="date" id="mat-hpl" class="w-full px-3 py-2 text-sm border rounded-lg outline-none focus:border-pink-400">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Nama Suami / Pendamping</label>
+            <input type="text" id="mat-suami" class="w-full px-3 py-2 text-sm border rounded-lg outline-none focus:border-pink-400">
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-bold text-slate-600 mb-1">Catatan Tambahan</label>
+            <input type="text" id="mat-catatan" placeholder="Contoh: rencana cuti mulai 1 minggu sebelum HPL" class="w-full px-3 py-2 text-sm border rounded-lg outline-none focus:border-pink-400">
+          </div>
+        </div>
+
+        <div>
+          <div class="text-xs font-bold text-slate-700 mb-1.5">Dokumen yang harus disiapkan & diserahkan:</div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-2">${buildMaternityChecklistSummaryHtml()}</div>
+        </div>
+
+        <div class="flex flex-wrap gap-2 pt-1 border-t border-slate-100">
+          <button type="button" id="btn-matpkg-all" class="bg-pink-600 hover:bg-pink-700 text-white px-3.5 py-2 rounded-lg text-xs font-bold transition"><i class="fa-solid fa-file-pdf mr-1"></i> Unduh Paket Lengkap</button>
+          <button type="button" id="btn-matpkg-form" class="bg-white border border-pink-300 text-pink-800 hover:bg-pink-50 px-3.5 py-2 rounded-lg text-xs font-bold transition"><i class="fa-solid fa-file-lines mr-1"></i> Formulir</button>
+          <button type="button" id="btn-matpkg-cert" class="bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-50 px-3.5 py-2 rounded-lg text-xs font-bold transition"><i class="fa-solid fa-file-signature mr-1"></i> Surat Keterangan</button>
+          <button type="button" id="btn-matpkg-checklist" class="bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 px-3.5 py-2 rounded-lg text-xs font-bold transition"><i class="fa-solid fa-list-check mr-1"></i> Checklist</button>
+        </div>
+      </div>
+    `,
+    footerHtml: `
+      <button id="btn-matpkg-close" class="px-4 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100 transition">Tutup</button>
+    `,
+    onMount: (m) => {
+      const empSel = m.querySelector("#mat-emp");
+      const inMulai = m.querySelector("#mat-mulai");
+      const inSelesai = m.querySelector("#mat-selesai");
+      const inHpl = m.querySelector("#mat-hpl");
+      const inSuami = m.querySelector("#mat-suami");
+      const inCatatan = m.querySelector("#mat-catatan");
+
+      const syncEnd = () => {
+        if (!inMulai.value) return;
+        inSelesai.value = maternityEndDate(inMulai.value, MATERNITY_POLICY.baseMonths);
+      };
+      inMulai.onchange = syncEnd;
+
+      const collect = () => {
+        const emp = allKaryawan.find(item => String(item.id || item.nik || item.nama_karyawan) === String(empSel.value));
+        if (!emp) {
+          toast("Pilih karyawan terlebih dahulu", "warning");
+          return null;
+        }
+        return {
+          namaKaryawan: emp.nama_karyawan,
+          nik: emp.nik || emp.nik_karyawan || "-",
+          jabatan: emp.jabatan || "-",
+          divisi: emp.divisi || "-",
+          cabang: emp.cabang || "-",
+          noHp: emp.no_hp_aktif || emp.no_hp || "-",
+          alamat: emp.alamat || emp.alamat_domisili || "-",
+          tglMulai: inMulai.value,
+          tglSelesai: inSelesai.value,
+          hpl: inHpl.value,
+          namaSuami: inSuami.value,
+          catatan: inCatatan.value,
+          namaHrd: session?.nama || session?.username || "",
+          tglPengajuan: new Date().toISOString().slice(0, 10)
+        };
+      };
+
+      const download = async (kind) => {
+        const data = collect();
+        if (!data) return;
+        const safeName = String(data.namaKaryawan || "Karyawan").replace(/[^a-zA-Z0-9_-]/g, "_");
+        try {
+          if (kind === "form") {
+            await downloadHtmlAsPdf(buildMaternityLeaveFormHtml(data), `Formulir_Cuti_Melahirkan_${safeName}.pdf`);
+          } else if (kind === "cert") {
+            await downloadHtmlAsPdf(buildMaternityCertificateHtml(data), `Surat_Keterangan_Cuti_Melahirkan_${safeName}.pdf`);
+          } else if (kind === "checklist") {
+            await downloadHtmlAsPdf(buildMaternityChecklistHtml(data), `Checklist_Dokumen_Cuti_Melahirkan_${safeName}.pdf`);
+          } else {
+            await downloadHtmlAsPdf(buildMaternityDocumentPackageHtml(data), `Paket_Cuti_Melahirkan_${safeName}.pdf`);
+          }
+          toast("Dokumen cuti melahirkan berhasil diunduh", "success");
+        } catch (err) {
+          console.error("Gagal membuat paket cuti melahirkan:", err);
+          toast("Gagal membuat dokumen: " + err.message, "error");
+        }
+      };
+
+      m.querySelector("#btn-matpkg-form").onclick = () => download("form");
+      m.querySelector("#btn-matpkg-cert").onclick = () => download("cert");
+      m.querySelector("#btn-matpkg-checklist").onclick = () => download("checklist");
+      m.querySelector("#btn-matpkg-all").onclick = () => download("package");
+      m.querySelector("#btn-matpkg-close").onclick = closeModal;
+    }
+  });
+ });
 
  container.querySelector("#btn-setting-cuti")?.addEventListener("click", () => {
  openModal({

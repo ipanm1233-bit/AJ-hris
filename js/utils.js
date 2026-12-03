@@ -2369,9 +2369,15 @@ export function generateStandardFormCutiHtml(opts = {}) {
 		divisiDisplay = "STAFF";
 	}
 
-	const headerTitle = isHalfDay 
-		? "FORMULIR PENGAJUAN CUTI SETENGAH HARI" 
-		: "FORMULIR PENGAJUAN CUTI KARYAWAN";
+	const jenisCutiLowerAwal = (jenisCuti || "").toLowerCase();
+	const isMaternityForm = (jenisCutiLowerAwal.includes("cuti melahirkan") || jenisCutiLowerAwal.includes("persalinan")) &&
+		!jenisCutiLowerAwal.includes("istri") && !jenisCutiLowerAwal.includes("suami") && !jenisCutiLowerAwal.includes("pendampingan");
+
+	const headerTitle = isMaternityForm
+		? "FORMULIR PENGAJUAN CUTI MELAHIRKAN"
+		: isHalfDay
+			? "FORMULIR PENGAJUAN CUTI SETENGAH HARI"
+			: "FORMULIR PENGAJUAN CUTI KARYAWAN";
 
 	// Tentukan jumlah hari cuti yang dipakai
 	let usedCount = parseFloat(jumlahHari);
@@ -2409,7 +2415,8 @@ export function generateStandardFormCutiHtml(opts = {}) {
 	const isSalaryDeduction = jenisLower.includes("potong gaji") || jenisLower.includes("unpaid") || /^c-(?:1\/2)?(?:\s|$)/.test(jenisLower);
 	const isAlpha = jenisLower.includes("alfa") || jenisLower.includes("mangkir") || /^a\s*-/.test(jenisLower);
 	let targetCat = "Tahunan";
-	if (jenisLower.includes("khusus")) targetCat = "Khusus";
+	if (isMaternityForm) targetCat = "Tidak Dipotong";
+	else if (jenisLower.includes("khusus")) targetCat = "Khusus";
 	else if (jenisLower.includes("akumulasi") || jenisLower.includes("carry") || jenisLower.includes("cuti sisa") || jenisLower.startsWith("cs")) targetCat = "Akumulasi";
 	else if (jenisLower.includes("besar")) targetCat = "Besar";
 	else targetCat = "Tahunan";
@@ -2983,7 +2990,7 @@ export function generateStandardFormCutiHtml(opts = {}) {
 					<td class="f-sep">:</td>
 					<td class="f-val" colspan="4">
 						<strong>${escapeHtml(jenisCuti).toUpperCase()}</strong>
-						<span style="color:#64748b;font-size:10.5px;margin-left:8px;">(${formatCutiNum(usedCount)} hari kerja)</span>
+						<span style="color:#64748b;font-size:10.5px;margin-left:8px;">(${formatCutiNum(usedCount)} ${isMaternityForm ? "hari kalender" : "hari kerja"})</span>
 					</td>
 				</tr>
 				<tr>
@@ -3021,6 +3028,11 @@ export function generateStandardFormCutiHtml(opts = {}) {
 				</tr>
 				` : ""}
 			</table>
+
+			${isMaternityForm ? `
+			<div style="margin:8px 0 10px;padding:7px 9px;border:1.5px solid #be185d;background:#fdf2f8;color:#831843;font-size:10.5px;line-height:1.45;border-radius:4px;">
+				<strong>KETENTUAN CUTI MELAHIRKAN:</strong> Durasi paling singkat 3 bulan (90 hari kalender) dan dapat ditambah paling lama 3 bulan dengan surat keterangan dokter. Upah dibayar 100% pada bulan ke-1 s/d ke-4 dan 75% pada bulan ke-5 s/d ke-6. Cuti melahirkan <strong>tidak memotong</strong> hak cuti tahunan, khusus, maupun akumulasi.
+			</div>` : ""}
 
 			${isSalaryDeduction ? `
 			<div style="margin:8px 0 10px;padding:7px 9px;border:1.5px solid #be123c;background:#fff1f2;color:#881337;font-size:10.5px;line-height:1.45;border-radius:4px;">
@@ -6405,6 +6417,19 @@ export function calculateCarryoverJatah(sisaCutiTahunLalu, tanggalJoin, refDate 
  */
 export function getCutiDeductionCategory(r) {
   if (!r) return { category: "Tahunan", isDeducted: true, count: 1 };
+
+  // 0. Cuti Melahirkan: hak khusus yang TIDAK memotong cuti tahunan.
+  //    Harus dicek sebelum deteksi "melahirkan" yang jatuh ke Cuti Khusus.
+  const maternityText = String(
+    r.type_cuti || r.kategori_cuti || r.jenis_cuti ||
+    (r.detail && (r.detail.jenis_cuti || r.detail.kategori_cuti || r.detail.type_cuti)) || ""
+  ).toLowerCase();
+  const isMaternityRecord = r.is_maternity === true ||
+    ((maternityText.includes("cuti melahirkan") || maternityText.includes("persalinan")) &&
+      !maternityText.includes("istri") && !maternityText.includes("suami") && !maternityText.includes("pendampingan"));
+  if (isMaternityRecord) {
+    return { category: "Tidak Dipotong", isDeducted: false, count: 0 };
+  }
 
   // 1. Deteksi Cuti Potong Gaji (Unpaid Leave)
   const isPotongGaji = Boolean(
