@@ -252,10 +252,16 @@ test("integrasi UI dan rekap terpasang di berkas yang tepat", () => {	const util
 	assert.match(utils, /from "\.\/leave-approval\.mjs"/);
 
 	const approval = fs.readFileSync("js/views/approval.js", "utf8");
-	assert.match(approval, /data-leave-approval-status/);
-	assert.match(approval, /openLeaveFollowupModal/);
-	assert.match(approval, /saveLeaveApprovalStatus/);
+	// Perubahan status cuti dipindahkan ke tabel Riwayat Cuti (menu Cuti).
+	// Halaman Approval tidak lagi menyediakan kontrol ubah status.
+	assert.doesNotMatch(approval, /data-leave-approval-status/);
+	assert.doesNotMatch(approval, /openLeaveFollowupModal/);
+	assert.doesNotMatch(approval, /saveLeaveApprovalStatus/);
 	assert.match(approval, /hrd_status_updated_at/);
+
+	const approvalHtml = fs.readFileSync("views/approval.html", "utf8");
+	assert.doesNotMatch(approvalHtml, /approval-tab-leave/);
+	assert.doesNotMatch(approvalHtml, /Status Cuti<\/button>/);
 
 	const dashboard = fs.readFileSync("js/views/dashboard.js", "utf8");
 	assert.match(dashboard, /dash-widget-leave-followup/);
