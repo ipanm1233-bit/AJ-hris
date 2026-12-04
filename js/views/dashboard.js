@@ -4,6 +4,8 @@ import { avatar, badge, icon, emptyState, skeletonRows, getDismissedAnnouncement
 import { MANAJEMEN_ROLES, computeVisibleMenus, MENU_CONFIG } from "../auth.js";
 import { listAttendance } from "../attendance-api.mjs";
 import { normalizeEmployeeDateFields, employeeBirthDate, employeeJoinDate } from "../employee-dates.mjs";
+import { getLeaveApprovalOption, getLeaveApprovalStatus, isLeaveApprovalOverdue, isLeaveRequestRecord, leaveApprovalDateKey, leaveApprovalOverdueDays, formatLeaveApprovalDate } from "../leave-approval.mjs";
+import { openLeaveFollowupModal } from "../leave-approval-ui.js";
 // IMPORT BARU UNTUK MENDAPATKAN TOKEN HP (FCM)
 import { getToken } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-messaging.js";
 
@@ -12,6 +14,7 @@ const BULAN_ID = ["Januari","Februari","Maret","April","Mei","Juni","Juli","Agus
 const DASH_WIDGETS = [
  { id: "dash-widget-informasi", label: "Informasi untuk Anda", description: "Memo, kabar, dan informasi HR.", size: "full" },
  { id: "dash-widget-cuti-hari-ini", label: "Karyawan Cuti / Izin Hari Ini", description: "Daftar karyawan yang sedang cuti atau izin.", size: "full" },
+ { id: "dash-widget-leave-followup", label: "Pengajuan Cuti Perlu Follow-up", description: "Pengajuan cuti yang tanggalnya sudah lewat dan belum final.", size: "full" },
  { id: "dash-personal-banner", label: "Banner Personal", description: "Ucapan ulang tahun, hari jadi, dan status cuti.", size: "full" },
  { id: "dash-contract-widget-wrap", label: "Pengingat Kontrak", description: "Kontrak karyawan yang segera berakhir.", size: "full" },
  { id: "dash-widget-sales-performance", label: "Pencapaian Kunjungan Sales", description: "Rekap kunjungan dan effective call sales.", size: "full" },
@@ -41,6 +44,10 @@ export async function mount(container, { session }) {
  // atau secara global (dashboard_widgets). Default: semua widget aktif jika belum diatur.
  const WIDGET_IDS = DASH_WIDGETS.map(widget => widget.id);
  const forcedHidden = new Set();
+ // Widget follow-up hanya relevan untuk HRD/Superadmin.
+ if (!["HRD", "SUPERADMIN"].includes(String(session?.role || "").toUpperCase())) {
+  forcedHidden.add("dash-widget-leave-followup");
+ }
  setupDashboardLayout(container, session, forcedHidden);
  try {
  const cfgSnap = await getDoc(doc(db, COL.APP_SETTINGS, "main"));
@@ -73,6 +80,7 @@ export async function mount(container, { session }) {
   loadKpiTasks(container, session).catch(e => console.warn("KPI error:", e)),
   loadAssignedAssets(container, session, karyawanProfile).catch(e => console.warn("Assets error:", e)),
   loadCutiHariIni(container, session).catch(e => console.warn("Cuti error:", e)),
+  loadLeaveFollowupWidget(container, session).catch(e => console.warn("Follow-up cuti error:", e)),
   loadEmployeeInformation(container, session).catch(e => console.warn("Information error:", e)),
   loadAnnouncements(container, session).catch(e => console.warn("Announcements error:", e)),
   loadAttendanceAnalytics(container, session).catch(e => console.warn("Attendance error:", e)),
@@ -838,6 +846,66 @@ async function loadCutiHariIni(container, session) {
   </div>`;
  }).join("");
  } catch (e) { if (countEl) countEl.textContent = "0"; if (wrap) wrap.innerHTML = `<div class="col-span-full py-4 px-3 text-center text-xs text-slate-400 italic bg-slate-50 rounded-xl">Gagal memuat data cuti</div>`; }
+}
+
+async function loadLeaveFollowupWidget(container, session) {
+ const wrap = container.querySelector("#dash-leave-followup-list");
+ if (!wrap) return;
+ const countEl = container.querySelector("#dash-leave-followup-count");
+ if (!["HRD", "SUPERADMIN"].includes(String(session?.role || "").toUpperCase())) return;
+ try {
+  const rows = (await fsGetAll(COL.DATA_PENGAJUAN))
+   .filter(record => isLeaveRequestRecord(record) && isLeaveApprovalOverdue(record))
+   .sort((a, b) => {
+    const left = leaveApprovalDateKey(a.tanggal_mulai || a.detail?.tanggal_mulai || a.tgl || "");
+    const right = leaveApprovalDateKey(b.tanggal_mulai || b.detail?.tanggal_mulai || b.tgl || "");
+    return left.localeCompare(right);
+   });
+  if (countEl) countEl.textContent = String(rows.length);
+  if (!rows.length) {
+   wrap.innerHTML = `<div class="col-span-full py-4 px-3 text-center text-xs text-slate-400 italic bg-emerald-50/70 rounded-xl border border-dashed border-emerald-200">Tidak ada pengajuan cuti yang terlambat. Semua sudah ditindaklanjuti.</div>`;
+   return;
+  }
+  wrap.innerHTML = rows.map(record => {
+   const name = record.nama_pemohon || record.pemohon || record.nama || "Karyawan";
+   const jenis = record.kategori_cuti || record.jenis_cuti || record.detail?.jenis_cuti || "Cuti";
+   const start = record.tanggal_mulai || record.detail?.tanggal_mulai || record.tgl || "";
+   const end = record.tanggal_selesai || record.detail?.tanggal_akhir || "";
+   const period = start
+    ? `${formatLeaveApprovalDate(start)}${end && end !== start ? ` - ${formatLeaveApprovalDate(end)}` : ""}`
+    : "-";
+   const days = leaveApprovalOverdueDays(record);
+   const option = getLeaveApprovalOption(getLeaveApprovalStatus(record));
+   return `
+   <div data-followup="${escapeHtml(record.id || "")}" class="min-w-0 overflow-hidden rounded-xl border border-rose-100 bg-rose-50/40 p-3 cursor-pointer hover:bg-rose-50 transition">
+    <div class="flex items-start justify-between gap-2 min-w-0">
+     <div class="min-w-0">
+      <p class="font-bold text-slate-800 text-xs truncate" title="${escapeHtml(name)}">${escapeHtml(name)}</p>
+      <p class="text-[10px] text-slate-500 truncate">${escapeHtml(jenis)} • ${escapeHtml(period)}</p>
+     </div>
+     <span class="shrink-0 px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-black">${days} hari</span>
+    </div>
+    <div class="mt-2 flex items-center justify-between gap-2 min-w-0">
+     <span class="min-w-0 truncate text-[10px] font-semibold ${option?.tone === "green" ? "text-emerald-600" : option?.tone === "red" ? "text-rose-600" : "text-amber-600"}">${escapeHtml(option?.label || "Belum Diverifikasi HRD")}</span>
+     <button data-followup="${escapeHtml(record.id || "")}" class="shrink-0 px-2.5 py-1 text-[10px] font-bold rounded-lg bg-maroon-700 text-white hover:bg-maroon-800 transition">Follow-up</button>
+    </div>
+   </div>`;
+  }).join("");
+  wrap.onclick = (event) => {
+   const trigger = event.target.closest("[data-followup]");
+   if (!trigger || !wrap.contains(trigger)) return;
+   const record = rows.find(item => item.id === trigger.dataset.followup);
+   if (!record) return;
+   openLeaveFollowupModal({
+    record,
+    session,
+    onUpdated: () => loadLeaveFollowupWidget(container, session).catch(e => console.warn("Follow-up cuti refresh error:", e))
+   });
+  };
+ } catch (e) {
+  if (countEl) countEl.textContent = "0";
+  wrap.innerHTML = `<div class="col-span-full py-4 px-3 text-center text-xs text-slate-400 italic bg-slate-50 rounded-xl">Gagal memuat pengajuan cuti yang perlu follow-up</div>`;
+ }
 }
 
 function publicationMatchesSession(item, session, privileged = false) {

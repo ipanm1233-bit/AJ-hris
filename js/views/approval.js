@@ -2,6 +2,8 @@ import { db, COL, collection, query, where, getDocs } from "../firebase-config.j
 import { fsGetAll, fsUpdate, fsAdd, genId, openModal, closeModal, toast, fmtDateTime, escapeHtml, sendEmailNotif, buildStandardEmailHtml, buildPengajuanEmailDetailHtml, getTargetsForRole, createLoginToken, notifyUser, renderPengajuanDetailHtml, printSalesKlaimForm, generateAndSaveCutiDocument, printFormCutiFisik, getCutiDeductionCategory, confirmDialog } from "../utils.js";
 import { badge, emptyState, skeletonRows } from "../components.js";
 import { filterApprovalTargets } from "../approval-recipients.mjs";
+import { getLeaveApprovalOption, getLeaveApprovalStatus, isLeaveRequestRecord, LEAVE_APPROVAL_STATUS } from "../leave-approval.mjs";
+import { canManageLeaveApproval, leaveApprovalSelectHtml, openLeaveFollowupModal, saveLeaveApprovalStatus } from "../leave-approval-ui.js";
 
 const CUTI_RULES = {
   "C - Cuti Tahunan": { jenis: "Tahunan", count: 1 },
@@ -44,6 +46,8 @@ export async function mount(container, { session }) {
  karyawanByNama = Object.fromEntries(karyawanRows.map(k => [k.nama_karyawan, k]));
  
  let activeTab = "pending";
+ const leaveTabBtn = container.querySelector("#approval-tab-leave");
+ if (leaveTabBtn && !canManageLeaveApproval(session)) leaveTabBtn.classList.add("hidden");
  renderList(container, session, activeTab);
  
  container.querySelectorAll(".approval-tab-btn").forEach(btn => {
@@ -135,6 +139,8 @@ function renderList(container, session, tab) {
  const isPendingStatus = st === "MENUNGGU" || st === "PENDING" || st.includes("MENUNGGU");
  return isPendingStatus && isEligible(r, session);
  });
+ } else if (tab === "leave") {
+ rows = allPengajuan.filter(r => isLeaveRequestRecord(r));
  } else {
  rows = allPengajuan.filter(r => (r.catatan_penolakan || []).some(c => String(c).includes(session.nama)) || (r.approved_by && r.approved_by === session.nama));
  }
@@ -142,7 +148,12 @@ function renderList(container, session, tab) {
  rows.sort((a, b) => new Date(b.tgl) - new Date(a.tgl));
  
  if (!rows.length) {
- listEl.innerHTML = emptyState(tab === "pending" ? "Tidak ada pengajuan menunggu persetujuan Anda" : "Belum ada riwayat proses persetujuan", "Semua sudah beres!");
+ const emptyMessage = tab === "pending"
+  ? "Tidak ada pengajuan menunggu persetujuan Anda"
+  : tab === "leave"
+   ? "Belum ada pengajuan cuti"
+   : "Belum ada riwayat proses persetujuan";
+ listEl.innerHTML = emptyState(emptyMessage, "Semua sudah beres!");
  return;
  }
  
@@ -161,6 +172,15 @@ function renderList(container, session, tab) {
 
     const roleUpper = String(session.role || "").toUpperCase();
     const canSendManual = isEligible(r, session) || ["HRD", "ADMIN", "ADMINISTRATOR", "SUPERADMIN"].includes(roleUpper);
+    const canManageLeave = canManageLeaveApproval(session) && isLeaveRequestRecord(r);
+    const leaveApprovalOption = getLeaveApprovalOption(getLeaveApprovalStatus(r));
+    const leaveControlHtml = canManageLeave ? `
+      <div class="mt-3 flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl border border-maroon-100 bg-maroon-50/40 px-3 py-2">
+        <span class="text-[11px] font-bold text-maroon-800 shrink-0">Status Approval HRD</span>
+        ${leaveApprovalSelectHtml(r, { className: "px-2.5 py-1.5 text-xs rounded-lg border border-maroon-200 bg-white text-slate-700 focus:border-maroon-400 outline-none transition" })}
+        <span class="text-[10px] font-semibold ${leaveApprovalOption?.tone === "green" ? "text-emerald-600" : leaveApprovalOption?.tone === "red" ? "text-rose-600" : "text-amber-600"}">${escapeHtml(leaveApprovalOption?.shortLabel || "Belum Diverifikasi")}</span>
+        <button data-leave-followup="${r.id}" class="sm:ml-auto px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition">Follow-up WA</button>
+      </div>` : "";
 
     return `
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 ${isPotongGaji ? "ring-2 ring-rose-300 bg-rose-50/20" : ""}">
@@ -177,6 +197,7 @@ function renderList(container, session, tab) {
  <div class="flex items-center gap-2 mt-4 flex-wrap">
  ${stepsHtml}
  </div>
+ ${leaveControlHtml}
  <div class="mt-4 flex items-center justify-between">
  <div class="flex items-center gap-3 flex-wrap">
    <button data-detail="${r.id}" class="text-xs text-maroon-700 font-medium hover:underline">Lihat Detail Pengajuan</button>
@@ -198,6 +219,27 @@ function renderList(container, session, tab) {
    const row = rows.find(r => r.id === btn.dataset.manualNotify);
    if (row) sendManualApprovalNotification(row, session, btn);
  }));
+ listEl.querySelectorAll("[data-leave-approval-status]").forEach(select => {
+   select.addEventListener("change", () => {
+     const row = rows.find(r => r.id === select.dataset.leaveApprovalStatus);
+     if (row) handleLeaveStatusChange(row, select, session, container, tab);
+   });
+ });
+ listEl.querySelectorAll("[data-leave-followup]").forEach(btn => {
+   btn.addEventListener("click", () => {
+     const row = rows.find(r => r.id === btn.dataset.leaveFollowup);
+     if (row) {
+       openLeaveFollowupModal({
+         record: row,
+         session,
+         onUpdated: (updated) => {
+           Object.assign(row, updated);
+           renderList(container, session, tab);
+         }
+       });
+     }
+   });
+ });
 
  // Auto-open modal jika URL Hash mengandung id tertentu (mis. dari Klik Notifikasi)
  const idMatch = window.location.hash.match(/id=([a-zA-Z0-9_-]+)/);
@@ -271,6 +313,27 @@ async function sendManualApprovalNotification(row, session, button) {
  } finally {
    button.disabled = false;
    button.textContent = originalText;
+ }
+}
+
+async function handleLeaveStatusChange(row, select, session, container, tab) {
+ const previous = getLeaveApprovalStatus(row);
+ const next = select.value;
+ select.disabled = true;
+ try {
+  await saveLeaveApprovalStatus({
+   record: row,
+   status: next,
+   session,
+   onUpdated: (updated) => Object.assign(row, updated)
+  });
+  toast("Status approval cuti berhasil diperbarui.", "success");
+  renderList(container, session, tab);
+ } catch (error) {
+  console.error("Gagal memperbarui status approval cuti:", error);
+  select.value = previous;
+  select.disabled = false;
+  toast("Gagal memperbarui status: " + error.message, "error");
  }
 }
 
@@ -487,6 +550,26 @@ async function processAction(row, action, note, session, recommendedBudget = nul
    notification_status: AUTO_OPERATIONAL_DELIVERY ? "TERKIRIM_OTOMATIS" : "MENUNGGU_PENGIRIMAN_MANUAL",
    recommended_budget: Number.isFinite(recommendedBudgetValue) ? recommendedBudgetValue : null
  };
+
+ // Setiap aksi HRD pada pengajuan cuti juga mencatat status approval yang
+ // dipakai sebagai penentu boleh/tidaknya pengajuan masuk rekap email.
+ const actingRole = String(session.role || "").toUpperCase().trim();
+ const stepLabel = String((row.approval_flow || [])[idx] || "").toUpperCase().trim();
+ const actingAsHrd = ["HRD", "HR", "SUPERADMIN"].includes(actingRole) || ["HRD", "HR"].includes(stepLabel);
+ if (isLeaveRequestRecord(row) && actingAsHrd) {
+   const hrdStatus = action === "REJECT"
+     ? LEAVE_APPROVAL_STATUS.REJECTED
+     : statusFinal === "APPROVED FINAL"
+       ? LEAVE_APPROVAL_STATUS.APPROVED
+       : LEAVE_APPROVAL_STATUS.PENDING_HRD;
+   const hrdOption = getLeaveApprovalOption(hrdStatus);
+   updatePayload.hrd_status = hrdStatus;
+   updatePayload.hrd_status_label = hrdOption?.label || hrdStatus;
+   updatePayload.hrd_status_short_label = hrdOption?.shortLabel || hrdStatus;
+   updatePayload.hrd_status_note = note || null;
+   updatePayload.hrd_status_updated_at = new Date().toISOString();
+   updatePayload.hrd_status_updated_by = session.nama || session.username || "HRD";
+ }
  if (statusFinal === "APPROVED FINAL" && row.requires_lpj && row.lpj_status === "BELUM" && !row.lpj_due_date) {
  const due = new Date();
  due.setDate(due.getDate() + (parseInt(row.lpj_deadline_days) || 7));

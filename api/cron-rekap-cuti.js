@@ -1,6 +1,7 @@
 const { admin, getFirebaseAdmin } = require('../lib/firebase-admin.js');
 const nodemailer = require('nodemailer');
 const { requireCronSecret, enforceRateLimit, writeAuditLog } = require('../lib/security.js');
+const leaveApproval = require('../lib/leave-approval.js');
 
 let transporter = null;
 function getTransporter() {
@@ -389,35 +390,39 @@ module.exports = async function handler(req, res) {
       if (branchConfig.enable_evening || forceSend) {
         const submittedLeaves = [];
         const submittedKeys = new Set();
+        const submittedIds = new Set();
 
         try {
           const pSnap = await db.collection('data_pengajuan').get();
           pSnap.forEach(docSnap => {
             const p = docSnap.data();
             const isCuti = (p.tipe_form === "FORM_CUTI" || p.form_id === "F-ISO-CUTI" || (p.nama_form || "").toLowerCase().includes("cuti"));
-            if (isCuti) {
-              const submitDate = getRecordWibDateStr(p.createdAt || p.created_at || p.tanggal_pengajuan || p.tgl);
-              if (submitDate === todayStr) {
-                const nama = p.nama_pemohon || p.pemohon || p.nama || "Karyawan";
-                const nik = p.nik_pemohon || p.nik || "-";
-                const start = p.tanggal_mulai || p.tgl_mulai || "";
-                const end = p.tanggal_selesai || p.tgl_selesai || start;
-                const recordKey = `${nik !== "-" ? nik : nama}_${start}_${end}`.toLowerCase();
-                if (submittedKeys.has(recordKey)) return;
-                submittedKeys.add(recordKey);
-                submittedLeaves.push({
-                  nama,
-                  nik,
-                  jabatan: p.jabatan || p.posisi || "-",
-                  divisi: p.divisi || p.departemen || "-",
-                  cabang: String(p.cabang || "").trim(),
-                  jenis_cuti: p.kategori_cuti || p.jenis_cuti || "Cuti Tahunan",
-                  periode: `${formatIndoDate(p.tanggal_mulai)}${p.tanggal_selesai && p.tanggal_selesai !== p.tanggal_mulai ? ' s/d ' + formatIndoDate(p.tanggal_selesai) : ''}`,
-                  durasi: `${p.jumlah_hari || 1} Hari`,
-                  status: p.status_final || p.status || "MENUNGGU",
-                  alasan: p.alasan || p.keterangan || "-"
-                });
-              }
+            // Hanya pengajuan yang sudah diverifikasi/diperbarui HRD yang boleh
+            // masuk rekap sore. Pengajuan yang masih menunggu atasan ditahan.
+            if (isCuti && leaveApproval.isEligibleForLeaveDigest(p, todayStr)) {
+              const nama = p.nama_pemohon || p.pemohon || p.nama || "Karyawan";
+              const nik = p.nik_pemohon || p.nik || "-";
+              const start = p.tanggal_mulai || p.tgl_mulai || "";
+              const end = p.tanggal_selesai || p.tgl_selesai || start;
+              const recordKey = `${nik !== "-" ? nik : nama}_${start}_${end}`.toLowerCase();
+              if (submittedKeys.has(recordKey)) return;
+              submittedKeys.add(recordKey);
+              if (p.id) submittedIds.add(String(p.id));
+              if (p.no_referensi) submittedIds.add(String(p.no_referensi));
+              submittedLeaves.push({
+                id: p.id,
+                no_referensi: p.no_referensi || p.id,
+                nama,
+                nik,
+                jabatan: p.jabatan || p.posisi || "-",
+                divisi: p.divisi || p.departemen || "-",
+                cabang: String(p.cabang || "").trim(),
+                jenis_cuti: p.kategori_cuti || p.jenis_cuti || "Cuti Tahunan",
+                periode: `${formatIndoDate(p.tanggal_mulai)}${p.tanggal_selesai && p.tanggal_selesai !== p.tanggal_mulai ? ' s/d ' + formatIndoDate(p.tanggal_selesai) : ''}`,
+                durasi: `${p.jumlah_hari || 1} Hari`,
+                status: leaveApproval.getLeaveApprovalLabel(p) || p.status_final || p.status || "MENUNGGU",
+                alasan: p.alasan || p.keterangan || "-"
+              });
             }
           });
         } catch (eP) {
@@ -436,9 +441,13 @@ module.exports = async function handler(req, res) {
               const start = m.tanggal || m.tanggal_mulai || "";
               const end = m.tanggal_selesai || m.tgl_akhir || start;
               const recordKey = `${nik !== "-" ? nik : nama}_${start}_${end}`.toLowerCase();
-              if (!submittedKeys.has(recordKey)) {
+              const linkedToSubmission = (m.source_pengajuan_id && submittedIds.has(String(m.source_pengajuan_id))) ||
+                (m.no_referensi && submittedIds.has(String(m.no_referensi)));
+              if (!linkedToSubmission && !submittedKeys.has(recordKey)) {
                 submittedKeys.add(recordKey);
                 submittedLeaves.push({
+                  id: m.id,
+                  no_referensi: m.no_referensi || m.id,
                   nama,
                   nik,
                   jabatan: m.jabatan || "-",
@@ -498,8 +507,10 @@ module.exports = async function handler(req, res) {
 
           const tableRows = listPengajuanCabang.map((item, idx) => {
             const st = item.status.toUpperCase();
-            const badgeBg = st === "APPROVED" || st === "DISETUJUI" ? "#dcfce7" : (st === "REJECTED" || st === "DITOLAK" ? "#ffe4e6" : "#fef3c7");
-            const badgeColor = st === "APPROVED" || st === "DISETUJUI" ? "#166534" : (st === "REJECTED" || st === "DITOLAK" ? "#9f1239" : "#92400e");
+            const isApproved = st.includes("APPROVED") || st.includes("DISETUJUI") || st.includes("SETUJU");
+            const isRejected = st.includes("REJECT") || st.includes("DITOLAK") || st.includes("TOLAK") || st.includes("BATAL") || st.includes("CANCEL");
+            const badgeBg = isApproved ? "#dcfce7" : (isRejected ? "#ffe4e6" : "#fef3c7");
+            const badgeColor = isApproved ? "#166534" : (isRejected ? "#9f1239" : "#92400e");
 
             return [
               `<span style="font-weight: bold; color: #64748b;">${idx + 1}</span>`,
@@ -518,11 +529,11 @@ module.exports = async function handler(req, res) {
             title: `Rekap Pengajuan Cuti Karyawan (${todayFormatted})`,
             subtitle: `Wilayah Cabang / Penempatan: ${cab.toUpperCase()}`,
             introText: listPengajuanCabang.length > 0
-              ? `Berikut adalah rekap <strong>${listPengajuanCabang.length} pengajuan cuti baru</strong> yang diajukan oleh karyawan <strong>Cabang ${escapeHtml(cab)}</strong> pada hari ini, <strong>${todayFormatted}</strong>:`
-              : `Pemberitahuan sore hari: Pada hari ini, <strong>${todayFormatted}</strong>, <strong>tidak ada pengajuan cuti baru</strong> yang diajukan oleh karyawan di <strong>Cabang ${escapeHtml(cab)}</strong>.`,
+              ? `Berikut adalah rekap <strong>${listPengajuanCabang.length} pengajuan cuti</strong> yang sudah <strong>diverifikasi HRD</strong> untuk karyawan <strong>Cabang ${escapeHtml(cab)}</strong> pada <strong>${todayFormatted}</strong>:`
+              : `Pemberitahuan sore hari: Pada <strong>${todayFormatted}</strong>, <strong>belum ada pengajuan cuti</strong> dari karyawan di <strong>Cabang ${escapeHtml(cab)}</strong> yang sudah diverifikasi HRD.`,
             tableHeaders,
             tableRows,
-            footerNote: "Atasan Langsung dan HRD diharapkan segera meninjau dan memberikan persetujuan pada menu Persetujuan HRIS."
+            footerNote: "Rekap ini hanya memuat pengajuan yang sudah diperbarui status approval-nya oleh HRD. Pengajuan yang masih menunggu atasan tidak dikirim sampai HRD mengubah statusnya di HRIS."
           });
 
           if (listPengajuanCabang.length > 0 || forceSend || isScheduledInvocation) {

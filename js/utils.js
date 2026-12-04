@@ -19,6 +19,11 @@ import { DIVISION_ALL, divisionOptionsFromSources, divisionsFromMasterRecords } 
 import { resolveHrdRecipients } from "./approval-recipients.mjs";
 import { pickEmployeeEmail, normalizeEmail, isValidEmail } from "./employee-email.mjs";
 import { normalizeEmployeeDateFields } from "./employee-dates.mjs";
+import {
+	isEligibleForLeaveDigest,
+	getLeaveApprovalOption,
+	getLeaveApprovalStatus
+} from "./leave-approval.mjs";
 
 // =========================================================================
 // PLUS CODE (Open Location Code) DECODER -- diambil & diadaptasi dari
@@ -4803,22 +4808,25 @@ export async function sendBranchEveningLeaveDigest({ branch = null, date = null,
 
     (allPengajuan || []).forEach(p => {
       const isCuti = (p.tipe_form === "FORM_CUTI" || p.form_id === "F-ISO-CUTI" || (p.nama_form || "").toLowerCase().includes("cuti"));
-      if (isCuti) {
-        const submitDate = localDateStr(p.tgl || p.createdAt || p.created_at || p.tanggal_pengajuan);
-        if (submitDate === targetDate) {
-          submittedLeaves.push({
-            nama: p.nama_pemohon || p.pemohon || p.nama || "Karyawan",
-            nik: p.nik_pemohon || p.nik || "-",
-            jabatan: p.jabatan || p.posisi || "-",
-            divisi: p.divisi || p.departemen || "-",
-            cabang: p.cabang || "Cirebon",
-            jenis_cuti: p.kategori_cuti || p.jenis_cuti || "Cuti Tahunan",
-            periode: `${fmtDateIndo(p.tanggal_mulai)}${p.tanggal_selesai && p.tanggal_selesai !== p.tanggal_mulai ? ' s/d ' + fmtDateIndo(p.tanggal_selesai) : ''}`,
-            durasi: `${p.jumlah_hari || 1} Hari`,
-            status: p.status_final || p.status || "MENUNGGU",
-            alasan: p.alasan || p.keterangan || "-"
-          });
-        }
+      // Hanya pengajuan yang sudah diperbarui/diverifikasi HRD yang boleh
+      // masuk rekap sore. Pengajuan yang masih menunggu atasan ditahan agar
+      // tidak bocor ke email sebelum HRD mengubah status approval-nya.
+      if (isCuti && isEligibleForLeaveDigest(p, targetDate)) {
+        const approvalOption = getLeaveApprovalOption(getLeaveApprovalStatus(p));
+        submittedLeaves.push({
+          id: p.id,
+          no_referensi: p.no_referensi || p.id,
+          nama: p.nama_pemohon || p.pemohon || p.nama || "Karyawan",
+          nik: p.nik_pemohon || p.nik || "-",
+          jabatan: p.jabatan || p.posisi || "-",
+          divisi: p.divisi || p.departemen || "-",
+          cabang: p.cabang || "Cirebon",
+          jenis_cuti: p.kategori_cuti || p.jenis_cuti || "Cuti Tahunan",
+          periode: `${fmtDateIndo(p.tanggal_mulai)}${p.tanggal_selesai && p.tanggal_selesai !== p.tanggal_mulai ? ' s/d ' + fmtDateIndo(p.tanggal_selesai) : ''}`,
+          durasi: `${p.jumlah_hari || 1} Hari`,
+          status: approvalOption?.label || p.status_final || p.status || "MENUNGGU",
+          alasan: p.alasan || p.keterangan || "-"
+        });
       }
     });
 
@@ -4826,11 +4834,15 @@ export async function sendBranchEveningLeaveDigest({ branch = null, date = null,
       const submitDate = localDateStr(m.createdAt || m.created_at || m.tgl || m.tanggal_input || m.tanggal);
       if (submitDate === targetDate) {
         const already = submittedLeaves.some(s => 
-          (s.nama === m.nama_karyawan || s.nik === m.nik) &&
-          (s.periode && s.periode.includes(m.tanggal))
+          (m.source_pengajuan_id && s.id === m.source_pengajuan_id) ||
+          (m.no_referensi && s.no_referensi === m.no_referensi) ||
+          ((s.nama === m.nama_karyawan || s.nik === m.nik) &&
+            (s.periode && s.periode.includes(m.tanggal)))
         );
         if (!already) {
           submittedLeaves.push({
+            id: m.id,
+            no_referensi: m.no_referensi || m.id,
             nama: m.nama_karyawan || m.nama || "Karyawan",
             nik: m.nik || m.nik_karyawan || "-",
             jabatan: m.jabatan || "-",
@@ -4878,8 +4890,10 @@ export async function sendBranchEveningLeaveDigest({ branch = null, date = null,
     const tableRowsHtml = listPengajuanCabang.length > 0
       ? listPengajuanCabang.map((item, idx) => {
           const st = item.status.toUpperCase();
-          const badgeBg = st === "APPROVED" || st === "DISETUJUI" ? "#dcfce7" : (st === "REJECTED" || st === "DITOLAK" ? "#ffe4e6" : "#fef3c7");
-          const badgeColor = st === "APPROVED" || st === "DISETUJUI" ? "#166534" : (st === "REJECTED" || st === "DITOLAK" ? "#9f1239" : "#92400e");
+          const isApproved = st.includes("APPROVED") || st.includes("DISETUJUI") || st.includes("SETUJU");
+          const isRejected = st.includes("REJECT") || st.includes("DITOLAK") || st.includes("TOLAK") || st.includes("BATAL") || st.includes("CANCEL");
+          const badgeBg = isApproved ? "#dcfce7" : (isRejected ? "#ffe4e6" : "#fef3c7");
+          const badgeColor = isApproved ? "#166534" : (isRejected ? "#9f1239" : "#92400e");
 
           return `
             <tr style="border-bottom: 1px solid #f1f5f9; ${idx % 2 === 1 ? 'background-color: #fafbfd;' : ''}">
@@ -4903,7 +4917,7 @@ export async function sendBranchEveningLeaveDigest({ branch = null, date = null,
             </tr>
           `;
         }).join("")
-      : `<tr><td colspan="8" style="padding: 24px; text-align: center; color: #64748b; font-style: italic;">Tidak ada pengajuan cuti baru yang masuk hari ini dari Cabang ${escapeHtml(cab)}.</td></tr>`;
+      : `<tr><td colspan="8" style="padding: 24px; text-align: center; color: #64748b; font-style: italic;">Belum ada pengajuan cuti Cabang ${escapeHtml(cab)} yang sudah diverifikasi HRD untuk rekap hari ini.</td></tr>`;
 
     const htmlBody = buildStandardEmailHtml({
       badgeText: " REKAP SORE (17:00 WIB) • PENGAJUAN CUTI HARI INI",
@@ -4911,8 +4925,8 @@ export async function sendBranchEveningLeaveDigest({ branch = null, date = null,
       title: `Rekap Pengajuan Cuti Karyawan (${formattedTargetDate})`,
       recipientName: `Tim Manajemen, Atasan & HRD Cabang ${cab}`,
       introText: listPengajuanCabang.length > 0
-        ? `Berikut adalah rekap <strong>${listPengajuanCabang.length} permohonan cuti baru</strong> yang diajukan oleh karyawan <strong>Cabang ${escapeHtml(cab)}</strong> pada hari ini, <strong>${formattedTargetDate}</strong>:`
-        : `Pemberitahuan sore hari: Pada hari ini, <strong>${formattedTargetDate}</strong>, <strong>tidak ada pengajuan cuti baru</strong> dari karyawan di <strong>Cabang ${escapeHtml(cab)}</strong>.`,
+        ? `Berikut adalah rekap <strong>${listPengajuanCabang.length} permohonan cuti</strong> yang sudah <strong>diverifikasi HRD</strong> untuk karyawan <strong>Cabang ${escapeHtml(cab)}</strong> pada <strong>${formattedTargetDate}</strong>:`
+        : `Pemberitahuan sore hari: Pada <strong>${formattedTargetDate}</strong>, <strong>belum ada pengajuan cuti</strong> dari karyawan di <strong>Cabang ${escapeHtml(cab)}</strong> yang sudah diverifikasi HRD.`,
       bodyHtml: `
         <div style="margin: 18px 0; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
           <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 12.5px;">
@@ -4936,7 +4950,7 @@ export async function sendBranchEveningLeaveDigest({ branch = null, date = null,
       `,
       actionUrl: `${window.location.origin}/#approval`,
       actionText: "Buka Menu Persetujuan HRIS →",
-      secondaryNote: "Mohon atasan langsung dan HRD segera memeriksa dan memberikan persetujuan sebelum periode cuti dimulai."
+      secondaryNote: "Rekap ini hanya memuat pengajuan yang sudah diperbarui status approval-nya oleh HRD. Pengajuan yang masih menunggu atasan tidak dikirim sampai HRD mengubah statusnya di HRIS."
     });
 
     if (listPengajuanCabang.length > 0 || force) {
