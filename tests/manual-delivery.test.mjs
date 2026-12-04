@@ -91,9 +91,10 @@ test("memo editor exposes a reusable editable table insertion control", () => {
 test("leave and approval screens expose manual delivery controls", () => {
   const leave = readFileSync(new URL("../js/views/cuti.js", import.meta.url), "utf8");
   const approval = readFileSync(new URL("../js/views/approval.js", import.meta.url), "utf8");
-  assert.match(leave, /Kirim ke Karyawan/);
-  assert.match(leave, /Kirim ke Atasan/);
-  assert.match(leave, /Kirim ke Rekan/);
+  assert.match(leave, /data-email-cuti/);
+  assert.match(leave, /openCutiEmailPicker/);
+  assert.match(leave, /cuti-email-audience/);
+  assert.match(leave, /PIC Cabang/);
   assert.match(approval, /data-manual-notify/);
   assert.match(approval, /Kirim Email &amp; Notifikasi/);
 });
@@ -118,6 +119,6 @@ test("employee leave email contains details without a Form Cuti attachment", () 
   assert.doesNotMatch(employee, /Form Terlampir|Dokumen Terlampir|Form Cuti Resmi|: attachments,/);
   assert.match(employee, /emailBodyKaryawan,\s*"",\s*null,\s*\{ manual: true \}/);
   assert.match(supervisor, /sickRecord \? null : attachments/);
-  assert.match(leave, /const needsFormPdf = !sickRecord && cetakForm && \(publishDocument \|\| audiences\.has\("supervisor"\)\)/);
-  assert.match(leave, /if \(!sickRecord && cetakForm && audiences\.has\("supervisor"\)\) try \{/);
+  assert.match(leave, /const needsFormPdf = !sickRecord && cetakForm && \(publishDocument \|\| audiences\.has\("supervisor"\) \|\| audiences\.has\("pic"\)\)/);
+  assert.match(leave, /if \(!sickRecord && cetakForm && \(audiences\.has\("supervisor"\) \|\| audiences\.has\("pic"\)\)\) try \{/);
 });

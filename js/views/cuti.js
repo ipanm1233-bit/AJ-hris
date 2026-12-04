@@ -1,5 +1,5 @@
 import { db, COL, collection, getDocs, doc, setDoc, getDoc, updateDoc, query, where } from "../firebase-config.js";
-import { fsGetAll, fsAdd, fsUpdate, fsDelete, openModal, closeModal, toast, toNumber, escapeHtml, genId, fmtDateShort, confirmDialog, sendEmailNotif, buildStandardEmailHtml, notifyUser, getTargetsForRole, generateAndSaveCutiDocument, printFormCutiFisik, downloadFormCutiPdf, generateStandardFormCutiHtml, smartParseDate, getCalculatedJatahCuti, calculateLeaveHistoryBalances, getCarryoverPercentage, calculateCarryoverJatah, ensureXlsxLoaded, getCutiDeductionCategory, getEmployeeTenureInfo, countLeaveWorkingDays, getLeaveWorkingDaysDetail, isIndonesianNationalHoliday, TABEL_CUTI_PENGHARGAAN_MASA_KERJA, generateHtmlAsPdfBase64, downloadHtmlAsPdf } from "../utils.js";
+import { fsGetAll, fsAdd, fsUpdate, fsDelete, openModal, closeModal, toast, toNumber, escapeHtml, genId, fmtDateShort, confirmDialog, sendEmailNotif, buildStandardEmailHtml, notifyUser, getTargetsForRole, generateAndSaveCutiDocument, printFormCutiFisik, downloadFormCutiPdf, generateStandardFormCutiHtml, smartParseDate, getCalculatedJatahCuti, calculateLeaveHistoryBalances, getCarryoverPercentage, calculateCarryoverJatah, ensureXlsxLoaded, getCutiDeductionCategory, getEmployeeTenureInfo, countLeaveWorkingDays, getLeaveWorkingDaysDetail, isIndonesianNationalHoliday, TABEL_CUTI_PENGHARGAAN_MASA_KERJA, generateHtmlAsPdfBase64, downloadHtmlAsPdf, getBranchEmailNotificationSettings } from "../utils.js";
 import { avatar, emptyState, skeletonRows, badge } from "../components.js";
 import { FULL_ACCESS_ROLES, ATASAN_VIEW_ROLES, getBawahanNames, hasPermission } from "../auth.js";
 import { COMPANY_NAME, logoImgTag, isoDocHeaderTable } from "../branding.js";
@@ -21,6 +21,8 @@ import {
 } from "../maternity-leave.mjs";
 import { leaveInputDate, leaveInputDisplay, matchesLeaveExportPeriod } from "../leave-export.mjs";
 import { resolveLeaveBranchScope, filterEmployeesForLeaveBranch, filterLeaveRowsForBranch, filterLeaveRowsForEmployees } from "../leave-scope.mjs";
+import { leaveApprovalSelectHtml } from "../leave-approval-ui.js";
+import { applyMasterCutiApprovalStatus } from "../leave-approval-service.js";
 
 const DEFAULT_LEAVE_TYPES = [
  { id: "C", name: "Cuti Tahunan", potong: "Tahunan", count: 1 },
@@ -552,7 +554,7 @@ export async function mount(container, { session }) {
       const key = r.nama_karyawan;
       if (!key) return;
       const st = (r.status_final || r.status || "").toUpperCase();
-      if (st.includes("REJECT") || st.includes("TOLAK")) return;
+      if (st.includes("REJECT") || st.includes("TOLAK") || st.includes("BATAL") || st.includes("CANCEL")) return;
 
       const rowYear = parseInt(r.tahun) || (r.tanggal ? new Date(r.tanggal).getFullYear() : currentYear);
       if (rowYear !== currentYear) return;
@@ -1391,7 +1393,7 @@ export async function mount(container, { session }) {
   }
 
   function renderRiwayatRows(myLeaves) {
-    if (!myLeaves.length) return `<tr><td colspan="5" class="p-6 text-center text-slate-400">Belum ada riwayat cuti.</td></tr>`;
+    if (!myLeaves.length) return `<tr><td colspan="6" class="p-6 text-center text-slate-400">Belum ada riwayat cuti.</td></tr>`;
     return myLeaves.map(c => {
       const ded = getCutiDeductionCategory(c);
       const sickRecord = isDoctorCertifiedSickLeave({ type_cuti: c.type_cuti || c.jenis_cuti });
@@ -1419,8 +1421,9 @@ export async function mount(container, { session }) {
   <td class="p-3">${escapeHtml(c.type_cuti)}</td>
   <td class="p-3">${escapeHtml(c.keterangan_cuti || "-")}</td>
   <td class="p-3 text-center"><span class="inline-block border px-2.5 py-0.5 rounded-full text-[11px] font-bold ${badgeClass}">${badgeLabel}</span></td>
+  <td class="p-3 min-w-[160px]">${canManage ? leaveApprovalSelectHtml(c, { className: "w-full px-2 py-1.5 text-[11px] font-semibold rounded-lg border border-slate-200 bg-white focus:border-maroon-400 outline-none transition" }) : `<span class="text-[11px] text-slate-500">-</span>`}</td>
   <td class="p-3 text-right">
-  <div class="flex flex-wrap items-center justify-start gap-2 max-w-[370px]">
+  <div class="flex flex-wrap items-center justify-start gap-2 max-w-[390px]">
   ${(sickRecord && !allowForm) ? (c.dokumen_sakit_url ? `<a href="${escapeHtml(c.dokumen_sakit_url)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 font-bold transition"><i class="fa-solid fa-file-medical"></i> Surat Dokter</a>` : `<span class="text-[11px] text-slate-500 px-2.5">Catatan sakit • tanpa dokumen</span>`) : allowForm ? `
   <button type="button" data-pdf-cuti="${c.id}" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold transition" title="Unduh Form Cuti PDF">
    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
@@ -1429,9 +1432,7 @@ export async function mount(container, { session }) {
  <button type="button" data-print-cuti="${c.id}" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 font-semibold transition"><i class="fa-solid fa-print"></i> Cetak</button>
   ` : `<span class="inline-flex items-center gap-1 px-1 text-[11px] text-slate-400" title="Jenis cuti ini disetel tanpa cetak form"><i class="fa-solid fa-ban"></i> Tanpa form cetak</span>`}
   ${canManage ? `
-  <button type="button" data-notify-cuti="employee" data-cuti-notify-id="${c.id}" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100 font-bold transition disabled:opacity-60 disabled:cursor-wait" title="Kirim email dan notifikasi ke karyawan"><i class="fa-solid fa-envelope"></i> Kirim ke Karyawan</button>
-  <button type="button" data-notify-cuti="supervisor" data-cuti-notify-id="${c.id}" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 font-bold transition disabled:opacity-60 disabled:cursor-wait" title="Kirim email dan notifikasi ke atasan"><i class="fa-solid fa-user-tie"></i> Kirim ke Atasan</button>
-  <button type="button" data-notify-cuti="peers" data-cuti-notify-id="${c.id}" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-bold transition disabled:opacity-60 disabled:cursor-wait" title="Kirim email dan notifikasi ke rekan satu divisi dan cabang"><i class="fa-solid fa-users"></i> Kirim ke Rekan</button>
+  <button type="button" data-email-cuti="${c.id}" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100 font-bold transition disabled:opacity-60 disabled:cursor-wait" title="Pilih penerima email cuti"><i class="fa-solid fa-paper-plane"></i> Kirim Email</button>
   <button type="button" data-edit-cuti="${c.id}" class="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-blue-700 hover:bg-blue-50 font-semibold transition"><i class="fa-solid fa-pen"></i> Edit</button>
   <button type="button" data-del-cuti="${c.id}" class="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-red-600 hover:bg-red-50 font-semibold transition"><i class="fa-solid fa-trash"></i> Hapus</button>
   ` : ''}
@@ -1514,43 +1515,43 @@ export async function mount(container, { session }) {
 
     if (!canManage) return;
 
-    tbody.querySelectorAll("[data-notify-cuti]").forEach(btn => {
-      btn.onclick = async () => {
-        const row = allCuti.find(c => String(c.id) === String(btn.dataset.cutiNotifyId));
+    const refreshRiwayat = () => {
+      const leaves = allCuti
+        .filter(c => c.nama_karyawan === k.nama_karyawan)
+        .sort((a, b) => new Date(b.tanggal) - new Date(a.tanggal));
+      tbody.innerHTML = renderRiwayatRows(leaves);
+      wireRiwayatActions(m, k);
+    };
+
+    // Dropdown status approval HRD langsung pada tabel Riwayat Cuti.
+    tbody.querySelectorAll("[data-leave-approval-status]").forEach(sel => {
+      sel.onchange = async () => {
+        const row = allCuti.find(c => String(c.id) === String(sel.dataset.leaveApprovalStatus));
         if (!row) return toast("Data cuti tidak ditemukan", "error");
-        const audience = btn.dataset.notifyCuti;
-        const audienceLabel = audience === "employee" ? "karyawan" : audience === "supervisor" ? "atasan" : "rekan satu divisi";
-        const original = btn.innerHTML;
-        btn.disabled = true;
-        btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Mengirim ke ${audienceLabel}...`;
+        sel.disabled = true;
         try {
-          const isRowHalf = checkIsHalfDay(row) || checkIsHalfDay(row.type_cuti);
-          await generatePdfAndNotify(k, {
-            ...row,
-            id: row.id,
-            type_cuti: row.type_cuti || row.jenis_cuti || row.kategori_cuti,
-            tanggal: row.tanggal || row.tanggal_mulai,
-            tgl_akhir: isRowHalf ? (row.tanggal || row.tanggal_mulai) : (row.tanggal_selesai || row.tanggal || row.tanggal_mulai),
-            count: isRowHalf ? 0.5 : (row.count || row.jumlah_hari || 1),
-            isHalfDay: isRowHalf,
-            jam_keluar: row.jam_keluar || row.jam_mulai || "-",
-            jam_kembali: row.jam_kembali || row.jam_selesai || "-",
-            alasan: row.keterangan_cuti || row.alasan || "-",
-            kontak: leaveFormContact(k, row)
-          }, getSisa(k), {
-            recordSubmission: false,
-            publishDocument: false,
-            cetakForm: leaveTypeAllowsForm(row),
-            audiences: [audience]
-          });
-          await fsUpdate(COL.MASTER_CUTI, row.id, {
-            [`manual_notification_${audience}_at`]: new Date().toISOString(),
-            [`manual_notification_${audience}_by`]: session?.nama || session?.username || "HRD"
-          }).catch(() => {});
-        } finally {
-          btn.disabled = false;
-          btn.innerHTML = original;
+          const result = await applyMasterCutiApprovalStatus({ record: row, status: sel.value, session });
+          const idx = allCuti.findIndex(c => String(c.id) === String(row.id));
+          if (idx >= 0) allCuti[idx] = result.updated;
+          calculateBalances();
+          renderCards(allKaryawan);
+          renderTable(allKaryawan);
+          toast("Status approval cuti berhasil diperbarui.", "success");
+          refreshRiwayat();
+        } catch (err) {
+          console.error("Gagal memperbarui status cuti:", err);
+          toast("Gagal memperbarui status: " + err.message, "error");
+          refreshRiwayat();
         }
+      };
+    });
+
+    // Satu tombol email dengan popup pilihan penerima.
+    tbody.querySelectorAll("[data-email-cuti]").forEach(btn => {
+      btn.onclick = () => {
+        const row = allCuti.find(c => String(c.id) === String(btn.dataset.emailCuti));
+        if (!row) return toast("Data cuti tidak ditemukan", "error");
+        openCutiEmailPicker(row, k);
       };
     });
 
@@ -1585,6 +1586,106 @@ export async function mount(container, { session }) {
           toast("Data cuti tidak ditemukan", "error");
         }
       };
+    });
+  }
+
+  function cutiPdfDataForRow(k, row) {
+    const isRowHalf = checkIsHalfDay(row) || checkIsHalfDay(row.type_cuti);
+    return {
+      ...row,
+      id: row.id,
+      type_cuti: row.type_cuti || row.jenis_cuti || row.kategori_cuti,
+      tanggal: row.tanggal || row.tanggal_mulai,
+      tgl_akhir: isRowHalf ? (row.tanggal || row.tanggal_mulai) : (row.tanggal_selesai || row.tanggal || row.tanggal_mulai),
+      count: isRowHalf ? 0.5 : (row.count || row.jumlah_hari || 1),
+      isHalfDay: isRowHalf,
+      jam_keluar: row.jam_keluar || row.jam_mulai || "-",
+      jam_kembali: row.jam_kembali || row.jam_selesai || "-",
+      alasan: row.keterangan_cuti || row.alasan || "-",
+      kontak: leaveFormContact(k, row)
+    };
+  }
+
+  async function resolveBranchPicEmail(cabang) {
+    try {
+      const cfg = await getBranchEmailNotificationSettings();
+      const branches = cfg.branches || {};
+      const target = String(cabang || "").trim().toLowerCase();
+      const key = Object.keys(branches).find(name => name.trim().toLowerCase() === target);
+      return key ? String(branches[key]?.pic_email || "").trim() : "";
+    } catch (err) {
+      console.warn("Gagal membaca email PIC cabang:", err);
+      return "";
+    }
+  }
+
+  /**
+   * Popup kecil untuk memilih penerima email cuti: karyawan, atasan, rekan
+   * se-divisi, dan PIC cabang (penerima dokumen Form Cuti).
+   */
+  async function openCutiEmailPicker(row, k) {
+    const picEmail = await resolveBranchPicEmail(k.cabang);
+    const audienceCards = [
+      { value: "employee", label: "Karyawan", icon: "fa-user", desc: "Rincian cuti ke email karyawan.", checked: true },
+      { value: "supervisor", label: "Atasan", icon: "fa-user-tie", desc: "Info cuti + Form Cuti PDF ke atasan.", checked: true },
+      { value: "peers", label: "Rekan Se-Divisi", icon: "fa-users", desc: "Jadwal cuti ke rekan satu divisi.", checked: false },
+      { value: "pic", label: "PIC Cabang", icon: "fa-building", desc: picEmail ? `Form Cuti PDF ke ${picEmail}` : `PIC cabang ${k.cabang || "-"} belum diatur di Konfigurasi.`, checked: Boolean(picEmail), disabled: !picEmail }
+    ];
+
+    openModal({
+      title: `Kirim Email Cuti — ${escapeHtml(k.nama_karyawan)}`,
+      size: "md",
+      bodyHtml: `
+        <div class="space-y-3">
+          <p class="text-xs text-slate-500">Pilih penerima email untuk cuti <b>${escapeHtml(row.type_cuti || "Cuti")}</b> tanggal <b>${escapeHtml(fmtDateShort(row.tanggal))}</b>. Form Cuti PDF dilampirkan untuk atasan dan PIC cabang.</p>
+          <div class="space-y-2">
+            ${audienceCards.map(card => `
+              <label class="flex items-start gap-3 p-3 rounded-xl border ${card.disabled ? "border-slate-100 bg-slate-50 opacity-60" : "border-slate-200 hover:border-maroon-300 hover:bg-maroon-50/30"} cursor-pointer transition">
+                <input type="checkbox" class="cuti-email-audience mt-0.5 rounded border-slate-300 text-maroon-700" value="${card.value}" ${card.checked && !card.disabled ? "checked" : ""} ${card.disabled ? "disabled" : ""}>
+                <span class="w-8 h-8 rounded-lg bg-white border border-slate-200 text-slate-600 flex items-center justify-center shrink-0"><i class="fa-solid ${card.icon}"></i></span>
+                <span class="min-w-0">
+                  <span class="block text-sm font-bold text-slate-800">${card.label}</span>
+                  <span class="block text-[11px] text-slate-500">${escapeHtml(card.desc)}</span>
+                </span>
+              </label>
+            `).join("")}
+          </div>
+          <p class="text-[11px] text-slate-400">Email PIC cabang dapat diatur pada menu Konfigurasi → Email Pemberitahuan Cuti & Izin per Cabang.</p>
+        </div>`,
+      footerHtml: `
+        <button id="cuti-email-cancel" class="px-4 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100 transition">Batal</button>
+        <button id="cuti-email-send" class="px-4 py-2 rounded-lg text-sm font-medium text-white bg-maroon-700 hover:bg-maroon-800 transition"><i class="fa-solid fa-paper-plane mr-1"></i> Kirim Email</button>`,
+      onMount: (modal) => {
+        modal.querySelector("#cuti-email-cancel").onclick = closeModal;
+        modal.querySelector("#cuti-email-send").onclick = async () => {
+          const audiences = [...modal.querySelectorAll(".cuti-email-audience:checked")].map(el => el.value);
+          if (!audiences.length) return toast("Pilih minimal satu penerima email.", "warning");
+          const sendBtn = modal.querySelector("#cuti-email-send");
+          sendBtn.disabled = true;
+          sendBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1"></i> Mengirim...`;
+          try {
+            await generatePdfAndNotify(k, cutiPdfDataForRow(k, row), getSisa(k), {
+              recordSubmission: false,
+              publishDocument: false,
+              cetakForm: leaveTypeAllowsForm(row),
+              audiences
+            });
+            const stamp = new Date().toISOString();
+            const actor = session?.nama || session?.username || "HRD";
+            const updates = {};
+            audiences.forEach(aud => {
+              updates[`manual_notification_${aud}_at`] = stamp;
+              updates[`manual_notification_${aud}_by`] = actor;
+            });
+            await fsUpdate(COL.MASTER_CUTI, row.id, updates).catch(() => {});
+            closeModal();
+          } catch (err) {
+            console.error("Gagal mengirim email cuti:", err);
+            sendBtn.disabled = false;
+            sendBtn.innerHTML = `<i class="fa-solid fa-paper-plane mr-1"></i> Kirim Email`;
+          }
+        };
+      }
     });
   }
 
@@ -2145,7 +2246,7 @@ export async function mount(container, { session }) {
           <div class="max-h-[55vh] overflow-auto border border-slate-200 rounded-xl">
             <table class="w-full min-w-[920px] text-xs text-left">
               <thead class="bg-slate-50 text-slate-500 border-b border-slate-100">
-                <tr><th class="p-3 w-28">Tanggal</th><th class="p-3 min-w-32">Jenis</th><th class="p-3 min-w-44">Keterangan</th><th class="p-3 text-center w-32">Potongan</th>${canManage ? '<th class="p-3 min-w-[350px]">Aksi</th>' : ''}</tr>
+                <tr><th class="p-3 w-28">Tanggal</th><th class="p-3 min-w-32">Jenis</th><th class="p-3 min-w-44">Keterangan</th><th class="p-3 text-center w-32">Potongan</th><th class="p-3 min-w-[160px]">Status</th>${canManage ? '<th class="p-3 min-w-[390px]">Aksi</th>' : ''}</tr>
               </thead>
               <tbody id="tbody-riwayat-cuti" class="divide-y divide-slate-100">
                 ${renderRiwayatRows(myLeaves)}
@@ -2892,7 +2993,7 @@ export async function mount(container, { session }) {
     // mengikuti alur Form Cuti biasa.
     const sickRecord = isDoctorCertifiedSickLeave({ type_cuti: pdfData.type_cuti || pdfData.jenis_cuti }) && !cetakForm;
     const publishDocument = options.publishDocument === true && !sickRecord && cetakForm;
-    const needsFormPdf = !sickRecord && cetakForm && (publishDocument || audiences.has("supervisor"));
+    const needsFormPdf = !sickRecord && cetakForm && (publishDocument || audiences.has("supervisor") || audiences.has("pic"));
     let manualDeliveryCount = 0;
     try {
       toast(audiences.size ? "Menyiapkan email & notifikasi..." : "Menerbitkan Dokumen Form Cuti...", "info");
@@ -2981,7 +3082,7 @@ export async function mount(container, { session }) {
       // 3. Buat attachment berkas PDF murni
       const cleanEmpName = (k.nama_karyawan || "Karyawan").replace(/[^a-zA-Z0-9_-]/g, "_");
       const attachments = [];
-      if (!sickRecord && cetakForm && audiences.has("supervisor")) try {
+      if (!sickRecord && cetakForm && (audiences.has("supervisor") || audiences.has("pic"))) try {
         const pdfBase64 = await generateHtmlAsPdfBase64(formHtml);
         if (!pdfBase64) throw new Error("Hasil konversi PDF kosong");
         attachments.push({
@@ -3316,6 +3417,59 @@ export async function mount(container, { session }) {
         } catch (ePeerMail) {
           console.warn("Gagal mengirim email info cuti ke rekan kerja:", ePeerMail);
           throw ePeerMail;
+        }
+      }
+
+      // 5d. Email ke PIC Cabang (penerima dokumen Form Cuti)
+      if (audiences.has("pic")) {
+        const cfgPic = await getBranchEmailNotificationSettings().catch(() => ({ branches: {} }));
+        const branchesPic = cfgPic.branches || {};
+        const targetBranch = String(empCabang || "").trim().toLowerCase();
+        const picKey = Object.keys(branchesPic).find(name => name.trim().toLowerCase() === targetBranch);
+        const picEmail = picKey ? String(branchesPic[picKey]?.pic_email || "").trim() : "";
+        if (!picEmail || !picEmail.includes("@")) {
+          throw new Error(`Email PIC Cabang ${empCabang || "-"} belum diatur di Konfigurasi.`);
+        }
+        try {
+          const emailBodyPic = buildStandardEmailHtml({
+            badgeText: `Dokumen Form Cuti • Cabang ${empCabang || "-"}`,
+            badgeVariant: "maroon",
+            title: "Pengiriman Dokumen Form Cuti ke PIC Cabang",
+            recipientName: `PIC Cabang ${empCabang || "-"}`,
+            introText: sickRecord
+              ? `Pemberitahuan ketidakhadiran karena sakit: karyawan Cabang ${escapeHtml(empCabang || "-")} telah dicatat HRD. Tidak ada Form Cuti yang diterbitkan.`
+              : !cetakForm
+                ? `Pemberitahuan resmi: karyawan Cabang <strong>${empCabang || "-"}</strong> telah dicatat pelaksanaan cutinya oleh Tim HRD. Jenis cuti ini <strong>tidak memerlukan Form Cuti</strong>.`
+                : `Dokumen Form Cuti resmi untuk karyawan Cabang <strong>${empCabang || "-"}</strong> terlampir pada email ini. Mohon dokumen ini diarsipkan dan digunakan untuk koordinasi operasional cabang.`,
+            infoList: [
+              { label: "Nama Karyawan", value: k.nama_karyawan },
+              { label: "NIK", value: k.nik || k.nik_karyawan || "-" },
+              { label: "Jabatan & Divisi", value: `${empJabatan || "-"} (${empDivisi || "-"})` },
+              { label: "Cabang Penugasan", value: `Cabang ${empCabang || "-"}` },
+              { label: "Jenis Cuti", value: pdfData.type_cuti || "Cuti" },
+              { label: "Tanggal Pelaksanaan", value: tglCutiStr },
+              { label: "Durasi Cuti", value: durasiStr },
+              { label: "Keperluan", value: pdfData.alasan || pdfData.keterangan_cuti || "-" },
+              { label: "Kontak Selama Cuti", value: kontakStr },
+              ...(sickRecord || !cetakForm ? [] : [{ label: "Dokumen Terlampir", value: ` Form_Cuti_${cleanEmpName}.pdf` }])
+            ],
+            secondaryNote: `Email ini dikirim ke PIC Cabang ${empCabang || "-"} sesuai pengaturan Konfigurasi HRIS.`
+          });
+
+          const sent = await sendEmailNotif(
+            picEmail,
+            `[Form Cuti PIC] ${k.nama_karyawan} (Cabang ${empCabang || "-"}) Cuti (${tglCutiStr})`,
+            emailBodyPic,
+            "",
+            sickRecord || !cetakForm ? null : attachments,
+            { manual: true }
+          );
+          if (!sent) throw new Error("Layanan email menolak pengiriman ke PIC cabang.");
+          manualDeliveryCount++;
+          toast(`Dokumen Form Cuti terkirim ke PIC Cabang ${empCabang}: ${picEmail}`, "success");
+        } catch (ePicMail) {
+          console.warn("Gagal mengirim email Form Cuti ke PIC cabang:", ePicMail);
+          throw ePicMail;
         }
       }
 

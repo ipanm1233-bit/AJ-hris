@@ -11,6 +11,7 @@
 import { COL } from "./firebase-config.js";
 import {
 	fsAdd,
+	fsGetAll,
 	fsUpdate,
 	generateAndSaveCutiDocument,
 	getTargetsForRole,
@@ -18,15 +19,39 @@ import {
 } from "./utils.js";
 import {
 	buildLeaveApprovalUpdate,
+	buildMasterCutiApprovalUpdate,
 	buildMasterCutiFromPengajuan,
 	getLeaveApprovalOption
 } from "./leave-approval.mjs";
 
 function periodeText(record) {
 	const detail = record?.detail || {};
-	const start = record?.tanggal_mulai || detail.tanggal_mulai || record?.tgl || "";
+	const start = record?.tanggal_mulai || detail.tanggal_mulai || record?.tanggal || record?.tgl || "";
 	const end = record?.tanggal_selesai || detail.tanggal_akhir || start;
 	return start ? `${start}${end && end !== start ? ` s/d ${end}` : ""}` : "-";
+}
+
+function applicantNameOf(record) {
+	return record?.nama_karyawan || record?.nama_pemohon || record?.pemohon || record?.nama || "";
+}
+
+async function notifyApplicant(record, option, note, link) {
+	try {
+		const applicantName = applicantNameOf(record);
+		const targets = await getTargetsForRole("PEMOHON", applicantName).catch(() => []);
+		const recipient = targets[0]?.username || targets[0]?.email || applicantName;
+		if (!recipient) return;
+		await notifyUser(recipient, {
+			judul: `Status Pengajuan Cuti: ${option.shortLabel}`,
+			pesan: `Pengajuan cuti Anda (${periodeText(record)}) telah diperbarui oleh HRD menjadi "${option.label}".` +
+				(note ? ` Catatan HRD: ${note}` : "") +
+				" Silakan cek menu Pengajuan Cuti untuk melihat detail terbaru.",
+			link: link || "#pengajuan-cuti",
+			manual: true
+		});
+	} catch (err) {
+		console.warn("Gagal mengirim notifikasi status cuti:", err);
+	}
 }
 
 /**
@@ -89,21 +114,55 @@ export async function applyLeaveApprovalStatus({ record, status, session = null,
 		}
 	}
 
-	try {
-		const applicantName = updated.nama_pemohon || updated.pemohon || updated.nama || "";
-		const targets = await getTargetsForRole("PEMOHON", applicantName).catch(() => []);
-		const recipient = targets[0]?.username || targets[0]?.email || applicantName;
-		await notifyUser(recipient, {
-			judul: `Status Pengajuan Cuti: ${option.shortLabel}`,
-			pesan: `Pengajuan cuti Anda (${periodeText(updated)}) telah diperbarui oleh HRD menjadi "${option.label}".` +
-				(note ? ` Catatan HRD: ${note}` : "") +
-				" Silakan cek menu Pengajuan Cuti untuk melihat detail terbaru.",
-			link: "#pengajuan-cuti",
-			manual: true
-		});
-	} catch (err) {
-		console.warn("Gagal mengirim notifikasi status cuti:", err);
-	}
+	await notifyApplicant(updated, option, note, "#pengajuan-cuti");
 
 	return { updated, masterCuti, payload };
+}
+
+function findLinkedPengajuan(allPengajuan, master) {
+	const sourceId = String(master?.source_pengajuan_id || "").trim();
+	const refId = String(master?.no_referensi || "").trim();
+	const masterId = String(master?.id || "").trim();
+	const list = Array.isArray(allPengajuan) ? allPengajuan : [];
+	return list.find(p => {
+		const pId = String(p?.id || "").trim();
+		const pRef = String(p?.no_referensi || "").trim();
+		if (sourceId && (pId === sourceId || pRef === sourceId)) return true;
+		if (refId && (pId === refId || pRef === refId)) return true;
+		if (masterId && (pId === masterId || pRef === masterId)) return true;
+		return false;
+	}) || null;
+}
+
+/**
+ * Terapkan status approval langsung pada catatan MASTER_CUTI (tabel Riwayat
+ * Cuti). Bila ada pengajuan sumber yang tertaut, status pengajuan ikut
+ * diselaraskan agar gate rekap email tetap konsisten.
+ * @returns {Promise<{ updated: object, pengajuan: object|null, payload: object }>}
+ */
+export async function applyMasterCutiApprovalStatus({ record, status, session = null, note = "" } = {}) {
+	if (!record || !record.id) throw new Error("Data cuti tidak valid atau tidak memiliki ID.");
+	const option = getLeaveApprovalOption(status);
+	if (!option) throw new Error("Status approval tidak dikenal.");
+
+	const masterPayload = buildMasterCutiApprovalUpdate(record, option.value, { session, note });
+	await fsUpdate(COL.MASTER_CUTI, record.id, masterPayload);
+	const updated = { ...record, ...masterPayload };
+
+	let pengajuan = null;
+	try {
+		const allPengajuan = await fsGetAll(COL.DATA_PENGAJUAN);
+		const linked = findLinkedPengajuan(allPengajuan, record);
+		if (linked) {
+			const pengajuanPayload = buildLeaveApprovalUpdate(linked, option.value, { session, note });
+			await fsUpdate(COL.DATA_PENGAJUAN, linked.id, pengajuanPayload);
+			pengajuan = { ...linked, ...pengajuanPayload };
+		}
+	} catch (err) {
+		console.warn("Gagal menyelaraskan status pengajuan terkait:", err);
+	}
+
+	await notifyApplicant(updated, option, note, "#cuti");
+
+	return { updated, pengajuan, payload: masterPayload };
 }

@@ -943,7 +943,7 @@ export async function mount(container, { session }) {
     if (branchNames.length === 0) {
       branchTableBody.innerHTML = `
         <tr>
-          <td colspan="5" class="py-6 text-center text-slate-400 italic">
+          <td colspan="6" class="py-6 text-center text-slate-400 italic">
             Belum ada cabang terdaftar. Klik tombol <strong>"Deteksi Cabang dari Master Karyawan"</strong> atau <strong>"+ Tambah Cabang"</strong>.
           </td>
         </tr>
@@ -954,6 +954,7 @@ export async function mount(container, { session }) {
     branchTableBody.innerHTML = branchNames.map((bName) => {
       const bData = branches[bName] || {};
       const emailsVal = Array.isArray(bData.emails) ? bData.emails.join(", ") : (bData.emails || "");
+      const picEmailVal = bData.pic_email || "";
       const ccVal = bData.cc || "";
       const isEnabled = bData.enabled !== false;
 
@@ -967,6 +968,11 @@ export async function mount(container, { session }) {
             <input type="text" class="input-branch-emails w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:border-emerald-600 outline-none" 
               placeholder="cth: pic.cirebon@andelajaya.com, hrd@andelajaya.com" 
               value="${escapeHtml(emailsVal)}">
+          </td>
+          <td class="py-2.5 px-3">
+            <input type="text" class="input-branch-pic-email w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:border-emerald-600 outline-none" 
+              placeholder="cth: pic.cirebon@andelajaya.com" 
+              value="${escapeHtml(picEmailVal)}">
           </td>
           <td class="py-2.5 px-3">
             <input type="text" class="input-branch-cc w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:border-emerald-600 outline-none" 
@@ -1066,6 +1072,7 @@ export async function mount(container, { session }) {
 
     branchConfigState.branches[cleanName] = {
       emails: branchConfigState.default_cc || "generalaffairhrandelajaya@gmail.com",
+      pic_email: "",
       cc: "",
       enabled: true
     };
@@ -1090,6 +1097,7 @@ export async function mount(container, { session }) {
         if (cName && !branchConfigState.branches[cName]) {
           branchConfigState.branches[cName] = {
             emails: branchConfigState.default_cc || "generalaffairhrandelajaya@gmail.com",
+            pic_email: "",
             cc: "",
             enabled: true
           };
@@ -1124,11 +1132,13 @@ export async function mount(container, { session }) {
       rows.forEach(row => {
         const bName = row.getAttribute("data-branch");
         const emails = row.querySelector(".input-branch-emails").value.trim();
+        const picEmail = row.querySelector(".input-branch-pic-email")?.value.trim() || "";
         const cc = row.querySelector(".input-branch-cc").value.trim();
         const enabled = row.querySelector(".input-branch-enabled").checked;
 
         branches[bName] = {
           emails,
+          pic_email: picEmail,
           cc,
           enabled
         };

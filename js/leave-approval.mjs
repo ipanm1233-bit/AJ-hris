@@ -370,6 +370,47 @@ export function buildLeaveApprovalUpdate(record, statusValue, { session = null, 
 	return payload;
 }
 
+/**
+ * Payload untuk fsUpdate(MASTER_CUTI) saat HRD mengubah status langsung dari
+ * tabel Riwayat Cuti. Menjaga status_final/status tetap konsisten dengan
+ * pilihan dropdown sehingga saldo cuti dan rekap ikut menyesuaikan.
+ */
+export function buildMasterCutiApprovalUpdate(record, statusValue, { session = null, note = "", now = new Date() } = {}) {
+	if (!record || typeof record !== "object") throw new Error("Data cuti tidak valid");
+	const status = normalizeLeaveApprovalStatus(statusValue);
+	if (!status) throw new Error("Status approval tidak dikenal");
+	const option = getLeaveApprovalOption(status);
+	const nowIso = now instanceof Date ? now.toISOString() : String(now || new Date().toISOString());
+	const actor = session?.nama || session?.username || "HRD";
+
+	const payload = {
+		hrd_status: status,
+		hrd_status_label: option.label,
+		hrd_status_short_label: option.shortLabel,
+		hrd_status_note: String(note || "").trim() || null,
+		hrd_status_updated_at: nowIso,
+		hrd_status_updated_by: actor
+	};
+
+	if (status === LEAVE_APPROVAL_STATUS.UNREVIEWED) return payload;
+
+	if (status === LEAVE_APPROVAL_STATUS.PENDING_SUPERVISOR || status === LEAVE_APPROVAL_STATUS.PENDING_HRD) {
+		payload.status = "MENUNGGU";
+		payload.status_final = "MENUNGGU";
+	} else if (status === LEAVE_APPROVAL_STATUS.APPROVED) {
+		payload.status = "APPROVED";
+		payload.status_final = "APPROVED FINAL";
+	} else if (status === LEAVE_APPROVAL_STATUS.REJECTED) {
+		payload.status = "REJECTED";
+		payload.status_final = "REJECTED";
+	} else if (status === LEAVE_APPROVAL_STATUS.CANCELLED) {
+		payload.status = "CANCELLED";
+		payload.status_final = "DIBATALKAN";
+	}
+
+	return payload;
+}
+
 function derivePotongJatah(record, jenisCuti) {
 	const explicit = String(record.potong_jatah || "").trim();
 	if (explicit) return explicit;

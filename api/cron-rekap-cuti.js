@@ -436,6 +436,11 @@ module.exports = async function handler(req, res) {
             const m = docSnap.data();
             const submitDate = getRecordWibDateStr(m.createdAt || m.created_at || m.tanggal_pengajuan || m.tanggal_input);
             if (submitDate === todayStr) {
+              // Catatan yang ditolak/dibatalkan dari tabel Riwayat Cuti tidak
+              // boleh ikut masuk rekap email.
+              const masterStatusText = String(m.status_final || m.status || "").toUpperCase();
+              if (masterStatusText.includes("REJECT") || masterStatusText.includes("TOLAK") ||
+                masterStatusText.includes("BATAL") || masterStatusText.includes("CANCEL")) return;
               const nama = m.nama_karyawan || m.nama || "Karyawan";
               const nik = m.nik || m.nik_karyawan || "-";
               const start = m.tanggal || m.tanggal_mulai || "";
@@ -456,7 +461,7 @@ module.exports = async function handler(req, res) {
                   jenis_cuti: m.type_cuti || "Cuti Tahunan",
                   periode: `${formatIndoDate(m.tanggal)}${m.tanggal_selesai && m.tanggal_selesai !== m.tanggal ? ' s/d ' + formatIndoDate(m.tanggal_selesai) : ''}`,
                   durasi: `${m.count || 1} Hari`,
-                  status: "APPROVED (HRD)",
+                  status: leaveApproval.getLeaveApprovalLabel(m) || "Disetujui (Final)",
                   alasan: m.keterangan_cuti || m.alasan || "-"
                 });
               }

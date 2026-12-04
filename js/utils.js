@@ -4493,11 +4493,13 @@ export async function getBranchEmailNotificationSettings() {
     branches: {
       "Cirebon": {
         emails: "generalaffairhrandelajaya@gmail.com",
+        pic_email: "",
         cc: "generalaffairhrandelajaya@gmail.com",
         enabled: true
       },
       "Malang": {
         emails: "generalaffairhrandelajaya@gmail.com",
+        pic_email: "",
         cc: "generalaffairhrandelajaya@gmail.com",
         enabled: true
       }
@@ -4518,6 +4520,7 @@ export async function getBranchEmailNotificationSettings() {
         if (cName && !cfg.branches[cName]) {
           cfg.branches[cName] = {
             emails: cfg.default_cc || "generalaffairhrandelajaya@gmail.com",
+            pic_email: "",
             cc: "",
             enabled: true
           };
@@ -4530,6 +4533,7 @@ export async function getBranchEmailNotificationSettings() {
     if (!cfg.branches["Cirebon"]) {
       cfg.branches["Cirebon"] = {
         emails: "generalaffairhrandelajaya@gmail.com",
+        pic_email: "",
         cc: "",
         enabled: true
       };
@@ -4833,6 +4837,11 @@ export async function sendBranchEveningLeaveDigest({ branch = null, date = null,
     (allMasterCuti || []).forEach(m => {
       const submitDate = localDateStr(m.createdAt || m.created_at || m.tgl || m.tanggal_input || m.tanggal);
       if (submitDate === targetDate) {
+        // Catatan yang ditolak/dibatalkan dari tabel Riwayat Cuti tidak boleh
+        // ikut masuk rekap email.
+        const masterStatusText = String(m.status_final || m.status || "").toUpperCase();
+        if (masterStatusText.includes("REJECT") || masterStatusText.includes("TOLAK") ||
+          masterStatusText.includes("BATAL") || masterStatusText.includes("CANCEL")) return;
         const already = submittedLeaves.some(s => 
           (m.source_pengajuan_id && s.id === m.source_pengajuan_id) ||
           (m.no_referensi && s.no_referensi === m.no_referensi) ||
@@ -4851,7 +4860,7 @@ export async function sendBranchEveningLeaveDigest({ branch = null, date = null,
             jenis_cuti: m.type_cuti || "Cuti Tahunan",
             periode: `${fmtDateIndo(m.tanggal)}${m.tanggal_selesai && m.tanggal_selesai !== m.tanggal ? ' s/d ' + fmtDateIndo(m.tanggal_selesai) : ''}`,
             durasi: `${m.count || 1} Hari`,
-            status: "APPROVED (HRD)",
+            status: getLeaveApprovalOption(getLeaveApprovalStatus(m))?.label || "Disetujui (Final)",
             alasan: m.keterangan_cuti || m.alasan || "-"
           });
         }

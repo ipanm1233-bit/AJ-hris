@@ -10,6 +10,7 @@ import {
 	LEAVE_APPROVAL_STATUS,
 	buildLeaveApprovalUpdate,
 	buildLeaveFollowupMessage,
+	buildMasterCutiApprovalUpdate,
 	buildMasterCutiFromPengajuan,
 	getLeaveApprovalOption,
 	getLeaveApprovalStatus,
@@ -165,6 +166,41 @@ test("payload perubahan status menyimpan audit dan menyelaraskan status_final", 
 	assert.equal("status_final" in unreviewed, false);
 });
 
+test("perubahan status dari Riwayat Cuti menyelaraskan status MASTER_CUTI", () => {
+	const master = {
+		id: "CUTI_CUTI-001",
+		nama_karyawan: "Siti Aminah",
+		tanggal: "2026-09-10",
+		tanggal_selesai: "2026-09-11",
+		status: "APPROVED",
+		status_final: "APPROVED FINAL"
+	};
+
+	const rejected = buildMasterCutiApprovalUpdate(master, "DITOLAK", {
+		session: { nama: "HRD Andela" },
+		note: "Bentrok jadwal",
+		now: new Date("2026-09-10T03:00:00Z")
+	});
+	assert.equal(rejected.hrd_status, LEAVE_APPROVAL_STATUS.REJECTED);
+	assert.equal(rejected.hrd_status_updated_by, "HRD Andela");
+	assert.equal(rejected.hrd_status_note, "Bentrok jadwal");
+	assert.equal(rejected.status, "REJECTED");
+	assert.equal(rejected.status_final, "REJECTED");
+
+	const pending = buildMasterCutiApprovalUpdate(master, "MENUNGGU_HRD");
+	assert.equal(pending.status, "MENUNGGU");
+	assert.equal(pending.status_final, "MENUNGGU");
+
+	const approved = buildMasterCutiApprovalUpdate(master, "DISETUJUI");
+	assert.equal(approved.status, "APPROVED");
+	assert.equal(approved.status_final, "APPROVED FINAL");
+	assert.equal(getLeaveApprovalStatus({ ...master, ...approved }), LEAVE_APPROVAL_STATUS.APPROVED);
+
+	const cancelled = buildMasterCutiApprovalUpdate(master, "DIBATALKAN");
+	assert.equal(cancelled.status, "CANCELLED");
+	assert.equal(cancelled.status_final, "DIBATALKAN");
+});
+
 test("catatan MASTER_CUTI mengikuti jenis cuti, termasuk cuti melahirkan", () => {
 	const maternity = leaveRecord({
 		kategori_cuti: "CM - Cuti Melahirkan",
@@ -234,4 +270,20 @@ test("integrasi UI dan rekap terpasang di berkas yang tepat", () => {	const util
 	const cron = fs.readFileSync("api/cron-rekap-cuti.js", "utf8");
 	assert.match(cron, /isEligibleForLeaveDigest\(p, todayStr\)/);
 	assert.match(cron, /require\('\.\.\/lib\/leave-approval\.js'\)/);
+
+	// Status approval juga dapat diubah langsung dari tabel Riwayat Cuti.
+	const cuti = fs.readFileSync("js/views/cuti.js", "utf8");
+	assert.match(cuti, /data-leave-approval-status/);
+	assert.match(cuti, /applyMasterCutiApprovalStatus/);
+	assert.match(cuti, /openCutiEmailPicker/);
+	assert.match(cuti, /data-email-cuti/);
+	assert.match(cuti, /audiences\.has\("pic"\)/);
+	assert.match(cuti, /pic_email/);
+
+	// Email PIC cabang untuk dokumen Form Cuti diatur di Konfigurasi.
+	const konfigurasiHtml = fs.readFileSync("views/konfigurasi.html", "utf8");
+	assert.match(konfigurasiHtml, /Email PIC Cabang \(Penerima Dokumen Form Cuti\)/);
+	const konfigurasi = fs.readFileSync("js/views/konfigurasi.js", "utf8");
+	assert.match(konfigurasi, /input-branch-pic-email/);
+	assert.match(konfigurasi, /pic_email: picEmail/);
 });
