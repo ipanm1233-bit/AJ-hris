@@ -5,6 +5,7 @@ import {
   isPermanentEmployee,
   monthsSinceJoin,
   getAutoJatahTahunan,
+  resolveJatahTahunan,
   describeAnnualLeaveTier
 } from "../js/leave-entitlement.mjs";
 
@@ -72,11 +73,42 @@ test("describeAnnualLeaveTier mengklasifikasikan NONE / GROWING / FULL", () => {
   assert.equal(describeAnnualLeaveTier(empAt(6, { status_karyawan: "KARTAP" }), REF).tier, "FULL");
 });
 
+test("jatah karyawan belum setahun tetap naik otomatis walau ada kuota terkunci", () => {
+  // Bulan ke-6 -> auto 5 hari.
+  const growing = empAt(6);
+  assert.equal(getAutoJatahTahunan(growing, REF), 5);
+
+  // Kuota lama yang terkunci lebih rendah (sisa reset tahunan lama) tidak
+  // boleh menahan kenaikan masa kerja.
+  assert.equal(resolveJatahTahunan(growing, 3, REF), 5);
+  assert.equal(resolveJatahTahunan(growing, "3", REF), 5);
+
+  // Kuota manual HRD yang lebih tinggi tetap dipakai.
+  assert.equal(resolveJatahTahunan(growing, 8, REF), 8);
+
+  // Tanpa kuota eksplisit -> murni otomatis.
+  assert.equal(resolveJatahTahunan(growing, null, REF), 5);
+  assert.equal(resolveJatahTahunan(growing, "", REF), 5);
+
+  // Sudah genap 1 tahun: kuota eksplisit dihormati (mis. penyesuaian HRD).
+  const full = empAt(12);
+  assert.equal(resolveJatahTahunan(full, 10, REF), 10);
+  assert.equal(resolveJatahTahunan(full, null, REF), 12);
+
+  // Karyawan tetap langsung berhak 12 hari sejak bulan ke-4.
+  const permanent = empAt(6, { status_karyawan: "PKWTT" });
+  assert.equal(resolveJatahTahunan(permanent, 2, REF), 12);
+});
+
 test("utils.js & formulir cuti memakai aturan masa kerja baru", () => {
   const utils = readFileSync(new URL("../js/utils.js", import.meta.url), "utf-8");
   assert.ok(
     utils.includes("getAutoJatahTahunan"),
     "getCalculatedJatahCuti harus memakai aturan otomatis dari leave-entitlement.mjs"
+  );
+  assert.ok(
+    utils.includes("resolveJatahTahunan"),
+    "kuota terkunci tidak boleh menahan kenaikan masa kerja karyawan yang belum setahun"
   );
 
   const form = readFileSync(new URL("../js/views/pengajuan-cuti.js", import.meta.url), "utf-8");
@@ -110,5 +142,10 @@ test("tahun kuota cuti mengikuti tahun tanggal cuti, bukan tahun input", () => {
   assert.ok(
     cuti.includes("const closingYear = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear()"),
     "reset tahunan wajib menutup tahun yang benar"
+  );
+  assert.ok(cuti.includes("getAutoJatahTahunan"), "reset tahunan wajib memakai tabel masa kerja otomatis");
+  assert.ok(
+    cuti.includes("jTahunanBaru = (autoStart === autoEnd && autoEnd >= 12) ? autoEnd : null"),
+    "reset tidak boleh mengunci jatah karyawan yang belum genap 1 tahun / masih bertumbuh"
   );
 });

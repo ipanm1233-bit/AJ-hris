@@ -74,6 +74,29 @@ export function getAutoJatahTahunan(emp = {}, refDate = new Date()) {
   return 3 + (months - 4);
 }
 
+/**
+ * Jatah tahunan final yang dipakai sistem.
+ *
+ * - Tanpa kuota eksplisit dari HRD: ikuti tabel masa kerja otomatis.
+ * - Dengan kuota eksplisit: nilai HRD dihormati, TETAPI karyawan yang masih
+ *   dalam masa bertumbuh (bulan kerja 4-11, belum genap 1 tahun) tetap
+ *   otomatis naik +1 hari setiap bulan. Nilai eksplisit yang lebih rendah —
+ *   misalnya sisa penguncian reset tahunan lama — tidak boleh menahan
+ *   kenaikan tersebut, sedangkan nilai eksplisit yang lebih tinggi tetap
+ *   dipakai sebagai kuota manual.
+ */
+export function resolveJatahTahunan(emp = {}, explicitValue = undefined, refDate = new Date()) {
+  const hasExplicit = explicitValue !== undefined && explicitValue !== null && explicitValue !== "";
+  const auto = getAutoJatahTahunan(emp, refDate);
+  if (!hasExplicit) return auto;
+
+  const explicitNum = Number(explicitValue);
+  const safeExplicit = Number.isFinite(explicitNum) ? explicitNum : 0;
+  const months = monthsSinceJoin(emp, refDate);
+  const growing = months !== null && months > 3 && months < 12;
+  return growing ? Math.max(safeExplicit, auto) : safeExplicit;
+}
+
 /** Klasifikasi tahap jatah untuk pesan UI: NONE | GROWING | FULL. */
 export function describeAnnualLeaveTier(emp = {}, refDate = new Date()) {
   const months = monthsSinceJoin(emp, refDate);

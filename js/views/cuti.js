@@ -20,6 +20,7 @@ import {
   maternityReturnDate
 } from "../maternity-leave.mjs";
 import { leaveInputDate, leaveInputDisplay, matchesLeaveExportPeriod } from "../leave-export.mjs";
+import { getAutoJatahTahunan, monthsSinceJoin } from "../leave-entitlement.mjs";
 import { resolveLeaveBranchScope, filterEmployeesForLeaveBranch, filterLeaveRowsForBranch, filterLeaveRowsForEmployees } from "../leave-scope.mjs";
 import { leaveApprovalSelectHtml } from "../leave-approval-ui.js";
 import { applyMasterCutiApprovalStatus } from "../leave-approval-service.js";
@@ -1272,7 +1273,7 @@ export async function mount(container, { session }) {
       const closingYear = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
       const nextYear = closingYear + 1;
 
-      if (!confirm(`Apakah Anda yakin ingin me-reset jatah cuti seluruh karyawan aktif?\n\nSistem akan menutup pemakaian cuti tahun ${closingYear} dan menyiapkan kuota tahun ${nextYear}, menggunakan 'Sisa Cuti Tahun Lalu' (input manual HRD / Import Excel) dikalikan persentase masa kerja sebagai basis carryover cuti akumulasi (sesuai SK No.018/HRGA-AJ/XII/2024):\n- 0 s/d < 3 tahun: 0%\n- 3 s/d < 5 tahun: 50%\n- 5 tahun ke atas: 100%\n\nLanjutkan?`)) return;
+      if (!confirm(`Apakah Anda yakin ingin me-reset jatah cuti seluruh karyawan aktif?\n\nSistem akan menutup pemakaian cuti tahun ${closingYear} dan menyiapkan kuota tahun ${nextYear}, menggunakan 'Sisa Cuti Tahun Lalu' (input manual HRD / Import Excel) dikalikan persentase masa kerja sebagai basis carryover cuti akumulasi (sesuai SK No.018/HRGA-AJ/XII/2024):\n- 0 s/d < 3 tahun: 0%\n- 3 s/d < 5 tahun: 50%\n- 5 tahun ke atas: 100%\n\nKaryawan yang belum genap 1 tahun tetap dihitung otomatis (+1 hari per bulan masa kerja), tidak dikunci di awal tahun.\n\nLanjutkan?`)) return;
 
       btnReset.disabled = true;
       btnReset.textContent = "Mengkalkulasi...";
@@ -1296,12 +1297,22 @@ export async function mount(container, { session }) {
           }
         });
 
+        const startOfNextYear = new Date(nextYear, 0, 1);
+
         for (const emp of allKaryawan) {
-          let jTahunanBaru = 12;
+          // null = biarkan getAutoJatahTahunan menghitung otomatis. Ini penting
+          // untuk karyawan yang belum genap 1 tahun: jatahnya harus terus naik
+          // +1 hari setiap bulan masa kerja, bukan dikunci sekali di awal tahun.
+          let jTahunanBaru = null;
           let jKhusus = 4;
           let jAkumulasiBaru = 0;
 
-          const jatahTahunanLama = toNumber(emp.jatah_cuti_tahunan ?? emp.jatah_tahunan ?? 12);
+          const explicitTahunanLama = emp.jatah_cuti_tahunan ?? emp.jatah_tahunan;
+          const adaJatahManualLama = explicitTahunanLama !== undefined && explicitTahunanLama !== null && explicitTahunanLama !== "";
+          const closingYearRef = new Date(closingYear, 11, 31);
+          const jatahTahunanLama = adaJatahManualLama
+            ? toNumber(explicitTahunanLama)
+            : getAutoJatahTahunan(emp, closingYearRef);
           const used = terpakaiTahunLalu[emp.nama_karyawan] || { Tahunan: 0, Akumulasi: 0 };
 
           const sisaLaluManual = emp.sisa_cuti_tahun_lalu;
@@ -1309,40 +1320,29 @@ export async function mount(container, { session }) {
           const sisaTahunanAktual = Math.max(jatahTahunanLama - used.Tahunan, 0);
           const totalSisaUntukCarry = adaInputManual ? toNumber(sisaLaluManual) : sisaTahunanAktual;
 
-          if (emp.tanggal_join) {
-            const join = smartParseDate(emp.tanggal_join);
-            if (join) {
-              const diffMonths = (nextYearRef.getFullYear() - join.getFullYear()) * 12 + (nextYearRef.getMonth() - join.getMonth());
-              const tenureYears = diffMonths / 12;
+          // Jatah tahunan hanya dikunci eksplisit bila karyawan sudah mencapai
+          // jatah penuh dan tidak melewati ambang masa kerja selama tahun kuota.
+          // Selain itu tetap otomatis agar penambahan masa kerja langsung terpakai.
+          const autoStart = getAutoJatahTahunan(emp, startOfNextYear);
+          const autoEnd = getAutoJatahTahunan(emp, nextYearRef);
+          jTahunanBaru = (autoStart === autoEnd && autoEnd >= 12) ? autoEnd : null;
 
-              if (diffMonths >= 12) {
-                if (tenureYears >= 10 || diffMonths >= 120) jTahunanBaru = 16;
-                else if (tenureYears >= 8 || diffMonths >= 96) jTahunanBaru = 14;
-                else if (tenureYears >= 6 || diffMonths >= 72) jTahunanBaru = 13;
-                else jTahunanBaru = 12;
-              } else if (diffMonths >= 3) {
-                jTahunanBaru = diffMonths;
-              } else {
-                jTahunanBaru = 0;
-              }
+          const diffMonths = monthsSinceJoin(emp, nextYearRef);
+          const tenureYears = diffMonths === null ? 0 : diffMonths / 12;
 
-              // Ketentuan carryover cuti akumulasi:
-              // - 0 s/d < 3 tahun: 0%
-              // - 3 s/d < 5 tahun: 50%
-              // - 5 tahun ke atas: 100%
-              if (tenureYears >= 5 || diffMonths >= 60) {
-                jAkumulasiBaru = Math.floor(totalSisaUntukCarry * 1.0);
-              } else if (tenureYears >= 3 || diffMonths >= 36) {
-                jAkumulasiBaru = Math.floor(totalSisaUntukCarry * 0.5);
-              } else {
-                jAkumulasiBaru = 0;
-              }
+          if (diffMonths !== null) {
+            // Ketentuan carryover cuti akumulasi:
+            // - 0 s/d < 3 tahun: 0%
+            // - 3 s/d < 5 tahun: 50%
+            // - 5 tahun ke atas: 100%
+            if (tenureYears >= 5 || diffMonths >= 60) {
+              jAkumulasiBaru = Math.floor(totalSisaUntukCarry * 1.0);
+            } else if (tenureYears >= 3 || diffMonths >= 36) {
+              jAkumulasiBaru = Math.floor(totalSisaUntukCarry * 0.5);
             } else {
-              jTahunanBaru = 12;
               jAkumulasiBaru = 0;
             }
           } else {
-            jTahunanBaru = 12;
             jAkumulasiBaru = 0;
           }
 

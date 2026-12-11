@@ -14,7 +14,7 @@ import {
 import { uploadFileToDrive } from "./gas-integration.js";
 import { letterheadHtml, isoDocHeaderTable, COMPANY_NAME, logoImgTag } from "./branding.js";
 import { authFetch } from "./api-client.js";
-import { getAutoJatahTahunan } from "./leave-entitlement.mjs";
+import { getAutoJatahTahunan, resolveJatahTahunan } from "./leave-entitlement.mjs";
 import { DIVISION_ALL, divisionOptionsFromSources, divisionsFromMasterRecords } from "./division-options.mjs";
 import { resolveHrdRecipients } from "./approval-recipients.mjs";
 import { pickEmployeeEmail, normalizeEmail, isValidEmail } from "./employee-email.mjs";
@@ -6610,6 +6610,15 @@ export function getCalculatedJatahCuti(emp, cutiRecords = null, targetYear = nul
 
   if (jatahTahunan === null || jatahTahunan === undefined) {
     jatahTahunan = 12;
+  }
+
+  // Karyawan yang belum genap 1 tahun (bulan kerja 4-11) berhak atas jatah
+  // yang bertambah otomatis +1 hari setiap bulan. Kuota eksplisit yang lebih
+  // rendah — misalnya sisa penguncian reset tahunan lama — tidak boleh
+  // menahan kenaikan masa kerja. Kuota eksplisit yang lebih tinggi tetap
+  // dipakai sebagai kuota manual HRD.
+  if (hasExplicitTahunan) {
+    jatahTahunan = resolveJatahTahunan(emp, jatahTahunan, referenceDate);
   }
 
   // LOGIKA CUTI AKUMULASI (CARRYOVER):
