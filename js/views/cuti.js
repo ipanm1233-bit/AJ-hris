@@ -573,9 +573,9 @@ export async function mount(container, { session }) {
     });
   }
 
- function getSisa(k) {
+ function getSisa(k, targetYear = null, refDate = null) {
  const empCuti = allCuti.filter(c => c.nama_karyawan === k.nama_karyawan || (k.nik && c.nik === k.nik));
- const calc = getCalculatedJatahCuti(k, empCuti);
+ const calc = getCalculatedJatahCuti(k, empCuti, targetYear, refDate);
  return {
  jatahTahunan: calc.jatahTahunan,
  jatahKhusus: calc.jatahKhusus,
@@ -1265,23 +1265,30 @@ export async function mount(container, { session }) {
 	const btnReset = container.querySelector("#btn-reset-tahunan");
   if (btnReset) {
     btnReset.onclick = async () => {
-      if (!confirm("Apakah Anda yakin ingin me-reset jatah cuti seluruh karyawan aktif?\n\nSistem akan menggunakan 'Sisa Cuti Tahun Lalu' (input manual HRD / Import Excel) dikalikan persentase masa kerja sebagai basis carryover cuti akumulasi (sesuai SK No.018/HRGA-AJ/XII/2024):\n- 0 s/d < 3 tahun: 0%\n- 3 s/d < 5 tahun: 50%\n- 5 tahun ke atas: 100%\n\nLanjutkan?")) return;
+      const now = new Date();
+      // Tutup tahun berjalan. Bila dijalankan pada Januari, yang ditutup adalah
+      // tahun sebelumnya. Skema kuota mengikuti tahun tanggal cuti, sehingga
+      // reset menyiapkan jatah untuk tahun berikutnya.
+      const closingYear = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
+      const nextYear = closingYear + 1;
+
+      if (!confirm(`Apakah Anda yakin ingin me-reset jatah cuti seluruh karyawan aktif?\n\nSistem akan menutup pemakaian cuti tahun ${closingYear} dan menyiapkan kuota tahun ${nextYear}, menggunakan 'Sisa Cuti Tahun Lalu' (input manual HRD / Import Excel) dikalikan persentase masa kerja sebagai basis carryover cuti akumulasi (sesuai SK No.018/HRGA-AJ/XII/2024):\n- 0 s/d < 3 tahun: 0%\n- 3 s/d < 5 tahun: 50%\n- 5 tahun ke atas: 100%\n\nLanjutkan?`)) return;
 
       btnReset.disabled = true;
       btnReset.textContent = "Mengkalkulasi...";
 
       try {
-        const now = new Date();
-        const nextYear = now.getFullYear() + 1;
+        const nextYearRef = new Date(nextYear, 11, 31);
 
         const allCutiLog = await fsGetAll(COL.MASTER_CUTI);
-        const tahunLalu = now.getFullYear() - 1;
         const terpakaiTahunLalu = {};
         allCutiLog.forEach(r => {
           const key = r.nama_karyawan;
           if (!key) return;
+          const st = (r.status_final || r.status || "").toUpperCase();
+          if (st.includes("REJECT") || st.includes("TOLAK") || st.includes("BATAL") || st.includes("CANCEL")) return;
           const rowYear = parseInt(r.tahun) || (r.tanggal ? new Date(r.tanggal).getFullYear() : null);
-          if (rowYear !== tahunLalu) return;
+          if (rowYear !== closingYear) return;
           if (!terpakaiTahunLalu[key]) terpakaiTahunLalu[key] = { Tahunan: 0, Akumulasi: 0, Khusus: 0 };
           const deduction = getCutiDeductionCategory(r);
           if (deduction.isDeducted && deduction.category) {
@@ -1305,7 +1312,7 @@ export async function mount(container, { session }) {
           if (emp.tanggal_join) {
             const join = smartParseDate(emp.tanggal_join);
             if (join) {
-              const diffMonths = (now.getFullYear() - join.getFullYear()) * 12 + (now.getMonth() - join.getMonth());
+              const diffMonths = (nextYearRef.getFullYear() - join.getFullYear()) * 12 + (nextYearRef.getMonth() - join.getMonth());
               const tenureYears = diffMonths / 12;
 
               if (diffMonths >= 12) {
@@ -1664,7 +1671,7 @@ export async function mount(container, { session }) {
           sendBtn.disabled = true;
           sendBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1"></i> Mengirim...`;
           try {
-            await generatePdfAndNotify(k, cutiPdfDataForRow(k, row), getSisa(k), {
+            await generatePdfAndNotify(k, cutiPdfDataForRow(k, row), getSisa(k, parseInt(row.tahun) || (row.tanggal ? new Date(row.tanggal).getFullYear() : null), row.tanggal || null), {
               recordSubmission: false,
               publishDocument: false,
               cetakForm: leaveTypeAllowsForm(row),
@@ -2143,6 +2150,10 @@ export async function mount(container, { session }) {
                 <input type="date" id="inp-tgl-akhir" class="w-full px-3 py-2 text-sm border rounded-lg outline-none focus:border-maroon-400">
               </div>
             </div>
+            <div id="wrap-kuota-tahun" class="hidden text-[11px] font-semibold text-blue-900 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5 items-center gap-2">
+              <i class="fa-solid fa-calendar-check text-blue-600"></i>
+              <span id="txt-kuota-tahun"></span>
+            </div>
             <div id="wrap-working-days-info" class="text-[11px] text-slate-500 -mt-2 mb-1"></div>
 
             <!-- PAKET DOKUMEN CUTI MELAHIRKAN -->
@@ -2411,6 +2422,7 @@ export async function mount(container, { session }) {
           const prevAkumulasi = m.querySelector("#preview-modal-sisa-akumulasi");
 
           const updateEditPreviews = () => {
+            refreshSisa();
             const valTahunan = parseFloat(inEditTahunan?.value) || 0;
             const valKhusus = parseFloat(inEditKhusus?.value) || 0;
             const valAkumulasi = parseFloat(inEditAkumulasi?.value) || 0;
@@ -2465,7 +2477,7 @@ export async function mount(container, { session }) {
                 await syncSaveEmployeeLeave(k, payload);
 
                 calculateBalances();
-                sisa = getSisa(k);
+                sisa = refreshSisa();
 
                 // Update modal top stats
                 const stAwalT = m.querySelector("#modal-stat-awal-tahunan");
@@ -2524,6 +2536,62 @@ export async function mount(container, { session }) {
         let curCfg = null;
         let forcedHalfByType = false;
 
+        const wrapKuotaTahun = m.querySelector("#wrap-kuota-tahun");
+        const txtKuotaTahun = m.querySelector("#txt-kuota-tahun");
+        const modalStatEls = {
+          awalTahunan: m.querySelector("#modal-stat-awal-tahunan"),
+          sisaTahunan: m.querySelector("#modal-stat-sisa-tahunan"),
+          usedTahunan: m.querySelector("#modal-stat-used-tahunan"),
+          awalKhusus: m.querySelector("#modal-stat-awal-khusus"),
+          sisaKhusus: m.querySelector("#modal-stat-sisa-khusus"),
+          usedKhusus: m.querySelector("#modal-stat-used-khusus"),
+          awalAkumulasi: m.querySelector("#modal-stat-awal-akumulasi"),
+          sisaAkumulasi: m.querySelector("#modal-stat-sisa-akumulasi"),
+          usedAkumulasi: m.querySelector("#modal-stat-used-akumulasi")
+        };
+
+        // Tahun kuota mengikuti tanggal mulai cuti, bukan tahun saat HRD menginput.
+        // Cuti Januari 2027 yang diinput Desember 2026 memotong kuota 2027.
+        const leaveReferenceDate = () => {
+          const raw = inMulai?.value;
+          if (!raw) return null;
+          const parsed = smartParseDate(raw) || new Date(raw);
+          return parsed && !isNaN(parsed.getTime()) ? parsed : null;
+        };
+        const currentQuotaYear = () => {
+          const d = leaveReferenceDate();
+          return d ? d.getFullYear() : new Date().getFullYear();
+        };
+        const refreshSisa = () => {
+          const d = leaveReferenceDate();
+          sisa = getSisa(k, currentQuotaYear(), d ? inMulai.value : null);
+          return sisa;
+        };
+        const syncModalStats = () => {
+          if (modalStatEls.awalTahunan) modalStatEls.awalTahunan.textContent = sisa.jatahTahunan;
+          if (modalStatEls.sisaTahunan) modalStatEls.sisaTahunan.textContent = sisa.Tahunan;
+          if (modalStatEls.usedTahunan) modalStatEls.usedTahunan.textContent = `${sisa.used.Tahunan} Hari`;
+          if (modalStatEls.awalKhusus) modalStatEls.awalKhusus.textContent = sisa.jatahKhusus;
+          if (modalStatEls.sisaKhusus) modalStatEls.sisaKhusus.textContent = sisa.Khusus;
+          if (modalStatEls.usedKhusus) modalStatEls.usedKhusus.textContent = `${sisa.used.Khusus} Hari`;
+          if (modalStatEls.awalAkumulasi) modalStatEls.awalAkumulasi.textContent = sisa.jatahAkumulasi;
+          if (modalStatEls.sisaAkumulasi) modalStatEls.sisaAkumulasi.textContent = sisa.Akumulasi;
+          if (modalStatEls.usedAkumulasi) modalStatEls.usedAkumulasi.textContent = `${sisa.used.Akumulasi} Hari`;
+        };
+        const syncQuotaYearLabel = () => {
+          if (!wrapKuotaTahun || !txtKuotaTahun) return;
+          if (!curCfg) {
+            wrapKuotaTahun.classList.add("hidden");
+            wrapKuotaTahun.classList.remove("flex");
+            return;
+          }
+          const year = currentQuotaYear();
+          const label = year === new Date().getFullYear() ? `Tahun ${year} (berjalan)` : `Tahun ${year}`;
+          txtKuotaTahun.textContent = `Kuota yang dipotong: ${label} — Tahunan ${sisa.jatahTahunan} hari, Khusus ${sisa.jatahKhusus} hari, Akumulasi ${sisa.jatahAkumulasi} hari.`;
+          wrapKuotaTahun.classList.remove("hidden");
+          wrapKuotaTahun.classList.add("flex");
+        };
+
         // Durasi diambil dari pilihan pengguna. Jenis cuti hanya menentukan
         // kategori pemotongan saldo, bukan lagi memaksa durasi 1 hari.
         const isHalfDayInput = () => resolveLeaveDayMode(selDurasi ? selDurasi.value : "", curCfg) === LEAVE_DAY_MODE.HALF;
@@ -2566,6 +2634,11 @@ export async function mount(container, { session }) {
             if (hrdTenureWarning) { hrdTenureWarning.classList.add("hidden"); hrdTenureWarning.innerHTML = ""; }
             return;
           }
+          // Saldo, kartu ringkasan, dan label tahun wajib mengikuti tanggal cuti
+          // yang dipilih (mis. Januari 2027 -> kuota 2027, bukan 2026).
+          refreshSisa();
+          syncModalStats();
+          syncQuotaYearLabel();
           const isHalf = isHalfDayInput();
           const isMaternity = isMaternityLeave(curCfg);
           if (isHalf) {
@@ -2805,16 +2878,20 @@ export async function mount(container, { session }) {
               }
             }
 
-            if (curCfg.potong === "Tahunan" && sisa.Tahunan < countVal) {
-              toast(`Sisa cuti tahunan tidak mencukupi (${sisa.Tahunan} hari tersisa)`, "error");
+            // Validasi memakai saldo tahun tanggal cuti, bukan tahun saat input.
+            const quotaYear = new Date(tglAwal).getFullYear();
+            refreshSisa();
+            const sisaForQuota = sisa;
+            if (curCfg.potong === "Tahunan" && sisaForQuota.Tahunan < countVal) {
+              toast(`Sisa cuti tahunan ${quotaYear} tidak mencukupi (${sisaForQuota.Tahunan} hari tersisa)`, "error");
               return;
             }
-            if (curCfg.potong === "Khusus" && sisa.Khusus < countVal) {
-              toast(`Sisa cuti khusus tidak mencukupi (${sisa.Khusus} hari tersisa)`, "error");
+            if (curCfg.potong === "Khusus" && sisaForQuota.Khusus < countVal) {
+              toast(`Sisa cuti khusus ${quotaYear} tidak mencukupi (${sisaForQuota.Khusus} hari tersisa)`, "error");
               return;
             }
-            if (curCfg.potong === "Akumulasi" && sisa.Akumulasi < countVal) {
-              toast(`Sisa cuti akumulasi tidak mencukupi (${sisa.Akumulasi} hari tersisa)`, "error");
+            if (curCfg.potong === "Akumulasi" && sisaForQuota.Akumulasi < countVal) {
+              toast(`Sisa cuti akumulasi ${quotaYear} tidak mencukupi (${sisaForQuota.Akumulasi} hari tersisa)`, "error");
               return;
             }
 
@@ -2926,7 +3003,7 @@ export async function mount(container, { session }) {
               allCuti.unshift(payload);
 
               calculateBalances();
-              sisa = getSisa(k);
+              sisa = getSisa(k, quotaYear, tglAwal);
 
               renderCards(allKaryawan);
               renderTable(allKaryawan);

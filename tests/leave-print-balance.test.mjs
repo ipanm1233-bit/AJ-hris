@@ -60,8 +60,8 @@ test("saldo cetak memakai MASTER_CUTI agar identik dengan Sisa Saldo di Manajeme
   assert.ok(fn.includes("masterLeaves.push(r)"), "record MASTER_CUTI wajib dikumpulkan");
   assert.ok(fn.includes("priorLeaves.filter(r => masterLeaves.includes(r))"), "saldo cetak hanya memakai MASTER_CUTI");
   assert.ok(
-    fn.includes("getCalculatedJatahCuti(kData, priorMasterLeaves, targetYear)"),
-    "hitungan saldo memakai record MASTER_CUTI sebelum cuti ini"
+    fn.includes("getCalculatedJatahCuti(kData, priorMasterLeaves, targetYear, leaveDateObj)"),
+    "hitungan saldo memakai record MASTER_CUTI sebelum cuti ini dan tanggal cuti sebagai acuan kuota"
   );
 });
 

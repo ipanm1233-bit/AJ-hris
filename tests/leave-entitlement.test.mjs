@@ -85,3 +85,30 @@ test("utils.js & formulir cuti memakai aturan masa kerja baru", () => {
   const banner = readFileSync(new URL("../js/views/pengajuan.js", import.meta.url), "utf-8");
   assert.ok(banner.includes("Aturan Masa Kerja"), "Banner sisa saldo harus menjelaskan aturan masa kerja baru");
 });
+
+test("tahun kuota cuti mengikuti tahun tanggal cuti, bukan tahun input", () => {
+  const utils = readFileSync(new URL("../js/utils.js", import.meta.url), "utf-8");
+  const fnStart = utils.indexOf("export function getCalculatedJatahCuti");
+  const fnEnd = utils.indexOf("Daftar Hari Libur Nasional Indonesia", fnStart);
+  assert.ok(fnStart > -1 && fnEnd > fnStart, "getCalculatedJatahCuti harus ada di utils.js");
+  const fn = utils.slice(fnStart, fnEnd);
+
+  assert.ok(fn.includes("refDate = null"), "getCalculatedJatahCuti harus menerima tanggal acuan opsional");
+  assert.ok(fn.includes("const referenceDate = parsedRefDate"), "masa kerja wajib mengikuti tahun/tanggal cuti");
+  assert.ok(fn.includes("const now = referenceDate"), "masa kerja tidak boleh selalu memakai new Date()");
+  assert.ok(
+    fn.includes("const activeYear = targetYearNum || referenceDate.getFullYear()"),
+    "tahun pemakaian wajib mengikuti tahun acuan cuti"
+  );
+
+  const cuti = readFileSync(new URL("../js/views/cuti.js", import.meta.url), "utf-8");
+  assert.ok(cuti.includes("function getSisa(k, targetYear = null, refDate = null)"), "getSisa wajib menerima tahun cuti");
+  assert.ok(cuti.includes("sisa = getSisa(k, currentQuotaYear(), d ? inMulai.value : null)"), "preview wajib memakai tahun tanggal mulai");
+  assert.ok(cuti.includes("refreshSisa();"), "saldo modal wajib dihitung ulang saat tanggal cuti berubah");
+  assert.ok(cuti.includes("syncQuotaYearLabel();"), "modal wajib menampilkan label tahun kuota");
+  assert.ok(cuti.includes("Sisa cuti tahunan ${quotaYear} tidak mencukupi"), "validasi wajib memakai saldo tahun cuti");
+  assert.ok(
+    cuti.includes("const closingYear = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear()"),
+    "reset tahunan wajib menutup tahun yang benar"
+  );
+});

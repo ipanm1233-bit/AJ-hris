@@ -2241,7 +2241,7 @@ export async function calculateLeaveHistoryBalances(empIdent, currentLeave = {})
 	//    menggeser angka cetak — itulah penyebab form menampilkan sisa lebih
 	//    kecil daripada yang terlihat di sistem.
 	const priorMasterLeaves = priorLeaves.filter(r => masterLeaves.includes(r));
-	const historyCalc = getCalculatedJatahCuti(kData, priorMasterLeaves, targetYear);
+	const historyCalc = getCalculatedJatahCuti(kData, priorMasterLeaves, targetYear, leaveDateObj);
 
 	// 6. Sisa hak cuti SELALU dihitung ulang dari sumber resmi (getCalculatedJatahCuti)
 	//    agar angka pada dokumen cetak identik dengan sisa yang ditampilkan sistem.
@@ -6557,8 +6557,19 @@ export function getCutiDeductionCategory(r) {
   return { category: "Tahunan", isDeducted: true, count };
 }
 
-export function getCalculatedJatahCuti(emp, cutiRecords = null, targetYear = null) {
+export function getCalculatedJatahCuti(emp, cutiRecords = null, targetYear = null, refDate = null) {
   if (!emp) return { jatahTahunan: 12, jatahKhusus: 4, jatahAkumulasi: 0, jatahBesar: 0, usedTahunan: 0, usedKhusus: 0, usedAkumulasi: 0, usedBesar: 0, terpakaiTahunan: 0, terpakaiKhusus: 0, terpakaiAkumulasi: 0, sisaTahunan: 12, sisaKhusus: 4, sisaAkumulasi: 0, sisaBesar: 0 };
+
+  // Tahun acuan kuota mengikuti tahun tanggal cuti. Bila tanggal spesifik tidak
+  // dikirim, gunakan akhir tahun acuan supaya masa kerja & jatah konsisten
+  // untuk tahun tersebut (bukan selalu "hari ini").
+  const targetYearNum = targetYear !== null && targetYear !== undefined && targetYear !== ""
+    ? parseInt(targetYear, 10)
+    : null;
+  const parsedRefDate = refDate ? (smartParseDate(refDate) || new Date(refDate)) : null;
+  const referenceDate = parsedRefDate && !isNaN(parsedRefDate.getTime())
+    ? parsedRefDate
+    : (targetYearNum ? new Date(targetYearNum, 11, 31) : new Date());
 
   const explicitTahunan = emp.jatah_cuti_tahunan ?? emp.jatah_tahunan;
   const explicitKhusus = emp.jatah_cuti_khusus ?? emp.jatah_khusus;
@@ -6581,7 +6592,7 @@ export function getCalculatedJatahCuti(emp, cutiRecords = null, targetYear = nul
   if (emp.tgl_join || emp.tanggal_join || emp.tgl_masuk || emp.tanggal_masuk) {
     const join = smartParseDate(emp.tgl_join || emp.tanggal_join || emp.tgl_masuk || emp.tanggal_masuk);
     if (join) {
-      const now = new Date();
+      const now = referenceDate;
       diffMonths = (now.getFullYear() - join.getFullYear()) * 12 + (now.getMonth() - join.getMonth());
       tenureYears = diffMonths / 12;
 
@@ -6624,7 +6635,7 @@ export function getCalculatedJatahCuti(emp, cutiRecords = null, targetYear = nul
   let usedBesar = 0;
 
   if (Array.isArray(cutiRecords) && cutiRecords.length > 0) {
-    const activeYear = targetYear ? parseInt(targetYear) : new Date().getFullYear();
+    const activeYear = targetYearNum || referenceDate.getFullYear();
     cutiRecords.forEach(r => {
       const st = (r.status_final || r.status || "").toUpperCase();
       if (st.includes("REJECT") || st.includes("TOLAK") || st.includes("BATAL") || st.includes("CANCEL")) return;
