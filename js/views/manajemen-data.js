@@ -2059,8 +2059,8 @@ function downloadThisPdf() {
  { key: "kontrak_habis", label: "Kontrak Berakhir", type: "date" },
  { key: "email", label: "Email Aktif", format: (v) => v ? escapeHtml(String(v)) : '<span class="text-rose-600 font-semibold text-[11px]">Belum diisi</span>' },
  { key: "no_hp_aktif", label: "No. HP" },
- { key: "alamat", label: "Alamat Domisili", format: (v, r) => formatAddressCell(r.alamat || r.alamat_domisili) },
- { key: "alamat_ktp", label: "Alamat Sesuai KTP", format: (v) => formatAddressCell(v) },
+ { key: "alamat", label: "Alamat Domisili", format: (v, r) => formatAddressCell(r.alamat || r.alamat_domisili), exportFormat: (v, r) => r.alamat || r.alamat_domisili || "" },
+ { key: "alamat_ktp", label: "Alamat Sesuai KTP", format: (v) => formatAddressCell(v), exportFormat: (v) => v || "" },
  { key: "aktif_tdk_aktif", label: "Status Keaktifan", format: (v, r) => r.aktif_tdk_aktif || r["aktif/tidak_aktif"] || v || "AKTIF", type: "badge", badgeTone: (v) => (v === "AKTIF" || v === "Active") ? "green" : "red" }
  ],
  formFields: fields

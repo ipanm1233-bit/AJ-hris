@@ -743,6 +743,16 @@ function plainCellValue(row, col) {
  let v = (col.getValue && typeof col.getValue === "function")
   ? col.getValue(row)        // kolom virtual (mis. kolom tambahan HRD dari map custom_fields)
   : row[col.key];
+ // exportFormat dipakai bila nilai export harus berbeda dari tampilan tabel
+ // (mis. alamat tabel dipotong dengan "…" + tooltip HTML, tetapi Excel wajib alamat lengkap).
+ if (typeof col.exportFormat === "function") {
+  try {
+   const res = col.exportFormat(v, row);
+   if (res !== undefined && res !== null && typeof res !== "object") {
+    return String(res).trim();
+   }
+  } catch (e) {}
+ }
  if (col.format && typeof col.format === "function") {
   try {
    const res = col.format(v, row);
