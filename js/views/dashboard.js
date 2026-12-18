@@ -4,6 +4,14 @@ import { avatar, badge, icon, emptyState, skeletonRows, getDismissedAnnouncement
 import { MANAJEMEN_ROLES, computeVisibleMenus, MENU_CONFIG } from "../auth.js";
 import { listAttendance } from "../attendance-api.mjs";
 import { normalizeEmployeeDateFields, employeeBirthDate, employeeJoinDate } from "../employee-dates.mjs";
+import {
+ isMorningBriefRole,
+ getMorningBriefSections,
+ morningBriefDateKey,
+ isMorningBriefDismissed,
+ markMorningBriefDismissed,
+ buildMorningBriefData
+} from "../dashboard-morning-brief.mjs";
 import { getLeaveApprovalOption, getLeaveApprovalStatus, isLeaveApprovalOverdue, isLeaveRequestRecord, leaveApprovalDateKey, leaveApprovalOverdueDays, formatLeaveApprovalDate } from "../leave-approval.mjs";
 import { openLeaveFollowupModal } from "../leave-approval-ui.js";
 // IMPORT BARU UNTUK MENDAPATKAN TOKEN HP (FCM)
@@ -86,7 +94,8 @@ export async function mount(container, { session }) {
   loadAttendanceAnalytics(container, session).catch(e => console.warn("Attendance error:", e)),
   loadPerformanceWidget(container, session).catch(e => console.warn("Performance error:", e)),
   loadTrainingHistory(container, session).catch(e => console.warn("Training error:", e)),
-  loadContractExpiry(container, session).catch(e => console.warn("Contract error:", e))
+  loadContractExpiry(container, session).catch(e => console.warn("Contract error:", e)),
+  loadMorningBriefPopup(container, session).catch(e => console.warn("Morning brief error:", e))
  ]);
 
  // Lonceng notifikasi kini ditangani secara global di app.js (bindShellEvents)
@@ -780,6 +789,285 @@ function openPenilaianForm(task, container, session) {
  };
  }
  });
+}
+
+/* ------------------------ d0. MORNING BRIEF POPUP (HRD & HRGA) ------------------------ */
+function formatMorningBriefDate(dateKey) {
+ const match = String(dateKey || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+ if (!match) return dateKey || "-";
+ const date = new Date(`${dateKey}T12:00:00+07:00`);
+ try {
+  return date.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" });
+ } catch {
+  return `${Number(match[3])} ${BULAN_ID[Number(match[2]) - 1] || match[2]} ${match[1]}`;
+ }
+}
+
+function morningBriefEmpty(message) {
+ return `<p class="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-3 py-4 text-center text-[11px] italic text-slate-400">${escapeHtml(message)}</p>`;
+}
+
+function renderMorningBriefSection({ title, subtitle = "", count = null, iconName = "star", iconTone = "bg-slate-100 text-slate-600", borderTone = "border-slate-100", bodyHtml = "" }) {
+ const countHtml = count === null || count === undefined
+  ? ""
+  : `<span class="shrink-0 rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-black text-slate-600">${escapeHtml(String(count))}</span>`;
+ return `
+ <section class="overflow-hidden rounded-2xl border ${borderTone} bg-white shadow-2xs">
+  <div class="flex items-start justify-between gap-2 border-b border-slate-100 px-4 py-3">
+   <div class="flex min-w-0 items-start gap-2.5">
+    <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${iconTone}">${icon(iconName, "w-4 h-4")}</span>
+    <div class="min-w-0">
+     <h4 class="text-xs sm:text-sm font-extrabold text-slate-800">${escapeHtml(title)}</h4>
+     ${subtitle ? `<p class="mt-0.5 text-[10px] leading-relaxed text-slate-400">${escapeHtml(subtitle)}</p>` : ""}
+    </div>
+   </div>
+   ${countHtml}
+  </div>
+  <div class="p-3 sm:p-4">${bodyHtml}</div>
+ </section>`;
+}
+
+function renderMorningBriefLeaveSection(data) {
+ const rows = data.leaveToday || [];
+ const bodyHtml = rows.length
+  ? `<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">${rows.map(item => {
+    const range = item.startDate && item.endDate && item.startDate !== item.endDate
+     ? `${fmtDateShort(item.startDate)} - ${fmtDateShort(item.endDate)}`
+     : (item.startDate ? fmtDateShort(item.startDate) : "");
+    const sub = [item.cabang, item.divisi].map(value => String(value || "").trim()).filter(Boolean).join(" · ") || "-";
+    return `
+    <div class="flex min-w-0 items-start gap-2.5 rounded-xl border border-blue-100/80 bg-blue-50/30 p-2.5">
+     ${avatar(item.name, "w-8 h-8 text-[10px] shrink-0")}
+     <div class="min-w-0 flex-1">
+      <p class="truncate text-xs font-bold text-slate-800" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</p>
+      <p class="truncate text-[10px] text-slate-400">${escapeHtml(sub)}</p>
+      <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+       <span class="inline-block max-w-full truncate rounded-md border border-blue-100 bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700" title="${escapeHtml(item.type)}">${escapeHtml(item.type)}</span>
+       ${range ? `<span class="text-[9px] font-semibold text-slate-400">${escapeHtml(range)}</span>` : ""}
+      </div>
+     </div>
+    </div>`;
+  }).join("")}</div>`
+  : morningBriefEmpty("Tidak ada karyawan yang sedang cuti / izin hari ini.");
+ return renderMorningBriefSection({
+  title: "Karyawan Cuti / Izin Hari Ini",
+  subtitle: "Karyawan yang tercatat cuti atau izin pada tanggal hari ini.",
+  count: rows.length,
+  iconName: "calendar",
+  iconTone: "bg-blue-100 text-blue-700",
+  borderTone: "border-blue-100",
+  bodyHtml
+ });
+}
+
+function renderMorningBriefCelebrationsSection(data) {
+ const birthdays = data.birthdays || [];
+ const anniversaries = data.anniversaries || [];
+ const personRow = (person, detail, toneClass) => `
+  <div class="flex min-w-0 items-start gap-2.5 rounded-xl border border-slate-100 bg-white p-2.5">
+   ${avatar(person.name, "w-8 h-8 text-[10px] shrink-0")}
+   <div class="min-w-0 flex-1">
+    <p class="truncate text-xs font-bold text-slate-800" title="${escapeHtml(person.name)}">${escapeHtml(person.name)}</p>
+    <p class="truncate text-[10px] ${toneClass}">${escapeHtml(detail || "-")}</p>
+   </div>
+  </div>`;
+ const birthdayBody = birthdays.length
+  ? `<div class="space-y-2">${birthdays.map(person => {
+    const detail = [person.age !== null && person.age !== undefined ? `Genap ${person.age} tahun` : "Selamat ulang tahun", person.cabang].filter(Boolean).join(" · ");
+    return personRow(person, detail, "font-semibold text-pink-600");
+   }).join("")}</div>`
+  : `<p class="rounded-xl border border-dashed border-pink-200 bg-white/60 px-3 py-3 text-center text-[10px] italic text-slate-400">Tidak ada yang berulang tahun hari ini.</p>`;
+ const anniversaryBody = anniversaries.length
+  ? `<div class="space-y-2">${anniversaries.map(person => {
+    const detail = [`${person.years} tahun masa kerja`, person.cabang].filter(Boolean).join(" · ");
+    return personRow(person, detail, "font-semibold text-purple-600");
+   }).join("")}</div>`
+  : `<p class="rounded-xl border border-dashed border-purple-200 bg-white/60 px-3 py-3 text-center text-[10px] italic text-slate-400">Tidak ada yang merayakan hari jadi hari ini.</p>`;
+ const bodyHtml = `
+ <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+  <div class="rounded-xl border border-pink-100 bg-pink-50/40 p-3">
+   <div class="mb-2 flex items-center justify-between gap-2">
+    <p class="text-[10px] font-extrabold uppercase tracking-wide text-pink-700">Ulang Tahun</p>
+    <span class="rounded-full border border-pink-200 bg-white px-2 py-0.5 text-[10px] font-black text-pink-700">${birthdays.length}</span>
+   </div>
+   ${birthdayBody}
+  </div>
+  <div class="rounded-xl border border-purple-100 bg-purple-50/40 p-3">
+   <div class="mb-2 flex items-center justify-between gap-2">
+    <p class="text-[10px] font-extrabold uppercase tracking-wide text-purple-700">Anniversary Kerja</p>
+    <span class="rounded-full border border-purple-200 bg-white px-2 py-0.5 text-[10px] font-black text-purple-700">${anniversaries.length}</span>
+   </div>
+   ${anniversaryBody}
+  </div>
+ </div>`;
+ return renderMorningBriefSection({
+  title: "Ulang Tahun & Anniversary Hari Ini",
+  subtitle: "Momen spesial karyawan yang jatuh pada tanggal hari ini.",
+  count: birthdays.length + anniversaries.length,
+  iconName: "gift",
+  iconTone: "bg-pink-100 text-pink-700",
+  borderTone: "border-pink-100",
+  bodyHtml
+ });
+}
+
+function renderMorningBriefContractsSection(data) {
+ const rows = data.contractsDue || [];
+ const bodyHtml = rows.length
+  ? `<div class="space-y-2">${rows.map(item => {
+    const isOverdue = item.daysLeft < 0;
+    const isUrgent = isOverdue || item.daysLeft <= 14;
+    const badgeTone = isUrgent ? "border-rose-200 bg-rose-50 text-rose-700" : "border-amber-200 bg-amber-50 text-amber-700";
+    const dueLabel = isOverdue
+     ? `Lewat ${Math.abs(item.daysLeft)} hari`
+     : (item.daysLeft === 0 ? "Jatuh tempo hari ini" : `Sisa ${item.daysLeft} hari`);
+    const sub = [item.jabatan, item.cabang].map(value => String(value || "").trim()).filter(Boolean).join(" · ") || "-";
+    return `
+    <div class="flex min-w-0 items-start justify-between gap-2 rounded-xl border border-amber-100 bg-amber-50/30 p-2.5">
+     <div class="min-w-0">
+      <p class="truncate text-xs font-bold text-slate-800" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</p>
+      <p class="truncate text-[10px] text-slate-500">${escapeHtml(sub)}</p>
+      <p class="mt-1 text-[10px] font-semibold text-amber-900">Habis kontrak: ${escapeHtml(fmtDateShort(item.endDate))}</p>
+     </div>
+     <span class="shrink-0 rounded-lg border px-2 py-1 text-[10px] font-bold ${badgeTone}">${escapeHtml(dueLabel)}</span>
+    </div>`;
+  }).join("")}</div>`
+  : morningBriefEmpty("Tidak ada kontrak karyawan yang perlu diproses saat ini.");
+ return renderMorningBriefSection({
+  title: "Kontrak Karyawan Perlu Diproses",
+  subtitle: "Karyawan kontrak aktif dengan masa berlaku habis dalam 60 hari atau sudah terlewat. Tindak lanjuti di menu Perpanjangan Kontrak.",
+  count: rows.length,
+  iconName: "refresh",
+  iconTone: "bg-amber-100 text-amber-700",
+  borderTone: "border-amber-100",
+  bodyHtml
+ });
+}
+
+function renderMorningBriefVehiclesSection(data) {
+ const rows = data.vehicleRenewals || [];
+ const bodyHtml = rows.length
+  ? `<div class="space-y-2">${rows.map(item => {
+    const isOverdue = item.daysLeft < 0;
+    const isUrgent = isOverdue || item.daysLeft <= 7;
+    const badgeTone = isUrgent ? "border-rose-200 bg-rose-50 text-rose-700" : "border-amber-200 bg-amber-50 text-amber-700";
+    const dueLabel = isOverdue
+     ? `Lewat ${Math.abs(item.daysLeft)} hari`
+     : (item.daysLeft === 0 ? "Jatuh tempo hari ini" : `Sisa ${item.daysLeft} hari`);
+    return `
+    <div class="flex min-w-0 items-start justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/50 p-2.5">
+     <div class="min-w-0">
+      <div class="flex flex-wrap items-center gap-1.5">
+       <span class="rounded-md border border-slate-800 bg-slate-900 px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider text-amber-400">${escapeHtml(item.plate)}</span>
+       <span class="text-[10px] font-bold text-slate-700">${escapeHtml(item.name)}</span>
+      </div>
+      <p class="mt-1 text-[10px] font-semibold text-slate-500">Perpanjangan ${escapeHtml(item.type)} · jatuh tempo ${escapeHtml(fmtDateShort(item.dueDate))}</p>
+     </div>
+     <span class="shrink-0 rounded-lg border px-2 py-1 text-[10px] font-bold ${badgeTone}">${escapeHtml(dueLabel)}</span>
+    </div>`;
+  }).join("")}</div>`
+  : morningBriefEmpty("Tidak ada kendaraan yang perlu perpanjangan KIR / STNK saat ini.");
+ return renderMorningBriefSection({
+  title: "KIR & STNK Perlu Diperpanjang",
+  subtitle: "Jatuh tempo KIR dan STNK tahunan kendaraan dalam 30 hari atau sudah terlewat. Tindak lanjuti di menu Kendaraan.",
+  count: rows.length,
+  iconName: "truck",
+  iconTone: "bg-orange-100 text-orange-700",
+  borderTone: "border-orange-100",
+  bodyHtml
+ });
+}
+
+function renderMorningBriefAffirmationSection(data) {
+ return `
+ <section class="overflow-hidden rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-teal-50 to-white p-4 shadow-2xs sm:p-5">
+  <div class="flex items-start gap-3">
+   <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-xs">${icon("sun", "w-5 h-5")}</span>
+   <div class="min-w-0">
+    <p class="text-[10px] font-extrabold uppercase tracking-[0.18em] text-emerald-700">Afirmasi Positif Pagi Hari</p>
+    <blockquote class="mt-1.5 text-sm font-bold leading-relaxed text-emerald-950 sm:text-base">&ldquo;${escapeHtml(data.affirmation || "")}&rdquo;</blockquote>
+    <p class="mt-2 text-[10px] text-emerald-700/80">Semoga hari Anda produktif, tenang, dan penuh semangat.</p>
+   </div>
+  </div>
+ </section>`;
+}
+
+function renderMorningBriefBody(session, data) {
+ const role = String(data.role || session?.role || "").toUpperCase();
+ const firstName = String(session?.nama || session?.username || "Tim").split(" ")[0] || "Tim";
+ const sections = data.sections || [];
+ const parts = [];
+ if (sections.includes("leave")) parts.push(renderMorningBriefLeaveSection(data));
+ if (sections.includes("celebrations")) parts.push(renderMorningBriefCelebrationsSection(data));
+ if (sections.includes("contracts")) parts.push(renderMorningBriefContractsSection(data));
+ if (sections.includes("vehicles")) parts.push(renderMorningBriefVehiclesSection(data));
+ if (sections.includes("affirmation")) parts.push(renderMorningBriefAffirmationSection(data));
+ const intro = role === "HRGA"
+  ? "Ringkasan cuti, momen spesial, kontrak, kendaraan, dan afirmasi pagi untuk tim HRGA."
+  : "Ringkasan karyawan cuti serta ulang tahun & anniversary untuk tim HRD.";
+ return `
+ <div class="space-y-4">
+  <div class="rounded-2xl bg-gradient-to-r from-maroon-800 via-rose-700 to-amber-500 p-4 text-white shadow-sm sm:p-5">
+   <div class="flex items-start justify-between gap-3">
+    <div class="min-w-0">
+     <p class="text-[10px] font-extrabold uppercase tracking-[0.2em] text-white/75">Dashboard Morning Brief · ${escapeHtml(role)}</p>
+     <h4 class="mt-1 text-lg font-black sm:text-xl">Selamat pagi, ${escapeHtml(firstName)}!</h4>
+     <p class="mt-1 text-xs font-semibold text-white/85">${escapeHtml(formatMorningBriefDate(data.dateKey))}</p>
+    </div>
+    <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-white/20 bg-white/15">${icon("sun", "w-6 h-6")}</span>
+   </div>
+   <p class="mt-3 text-[11px] leading-relaxed text-white/80">${escapeHtml(intro)}</p>
+  </div>
+  ${parts.join("")}
+ </div>`;
+}
+
+function openMorningBriefModal(session, data) {
+ openModal({
+  title: `Ringkasan Pagi ${data.role}`,
+  size: "lg",
+  dismissible: false,
+  bodyHtml: renderMorningBriefBody(session, data),
+  footerHtml: `
+   <div class="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+    <p class="text-[11px] text-slate-400">Popup ini hanya dapat ditutup dengan tombol Sudah dan akan tampil lagi pada hari berikutnya.</p>
+    <button type="button" id="morning-brief-done" class="shrink-0 rounded-xl bg-maroon-700 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-maroon-800 cursor-pointer">Sudah</button>
+   </div>`,
+  onMount: (modal) => {
+   const doneButton = modal.querySelector("#morning-brief-done");
+   if (!doneButton) return;
+   doneButton.onclick = () => {
+    markMorningBriefDismissed(session, data.dateKey);
+    closeModal();
+   };
+  }
+ });
+}
+
+async function loadMorningBriefPopup(container, session) {
+ if (!isMorningBriefRole(session?.role)) return;
+ const dateKey = morningBriefDateKey(new Date());
+ if (!dateKey || isMorningBriefDismissed(session, dateKey)) return;
+ const sections = getMorningBriefSections(session?.role);
+ const needVehicles = sections.includes("vehicles");
+ const [employeesResult, leavesResult, vehiclesResult] = await Promise.allSettled([
+  fsGetAll(COL.MASTER_KARYAWAN),
+  fsGetAll(COL.MASTER_CUTI),
+  needVehicles ? fsGetAll(COL.MASTER_KENDARAAN) : Promise.resolve([])
+ ]);
+ // Jangan tampilkan popup jika pengguna sudah berpindah halaman saat data dimuat.
+ if (!container.querySelector("#dash-layout-root")) return;
+ const employees = employeesResult.status === "fulfilled" && Array.isArray(employeesResult.value) ? employeesResult.value : [];
+ const leaves = leavesResult.status === "fulfilled" && Array.isArray(leavesResult.value) ? leavesResult.value : [];
+ const vehicles = vehiclesResult.status === "fulfilled" && Array.isArray(vehiclesResult.value) ? vehiclesResult.value : [];
+ const data = buildMorningBriefData({
+  role: session?.role,
+  dateKey,
+  employees,
+  leaves,
+  vehicles
+ });
+ openMorningBriefModal(session, data);
 }
 
 /* ------------------------ d. CUTI HARI INI ------------------------ */

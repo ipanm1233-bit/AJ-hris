@@ -884,6 +884,7 @@ export function openModal(options, bodyArg = "", extraArg = {}) {
   let footerHtml = "";
   let size = "md";
   let onMount = null;
+  let dismissible = true;
 
   if (typeof options === "string" && (bodyArg || typeof bodyArg === "string")) {
     // Signature: openModal(title, bodyHtml, optionsObj)
@@ -893,6 +894,7 @@ export function openModal(options, bodyArg = "", extraArg = {}) {
       footerHtml = extraArg.footerHtml || "";
       size = extraArg.size || "md";
       onMount = extraArg.onMount || null;
+      dismissible = extraArg.dismissible !== false;
     }
   } else if (typeof options === "string") {
     modalBody = options;
@@ -902,6 +904,7 @@ export function openModal(options, bodyArg = "", extraArg = {}) {
     footerHtml = options.footerHtml || "";
     size = options.size || "md";
     onMount = options.onMount || null;
+    dismissible = options.dismissible !== false;
   }
 
   // Remove existing backdrops if any to avoid DOM stacking collisions
@@ -912,14 +915,18 @@ export function openModal(options, bodyArg = "", extraArg = {}) {
   const sizeClass = sizes[size] || (typeof size === "string" && size.startsWith("max-w-") ? size : sizes.md);
   const backdrop = document.createElement("div");
   backdrop.id = "app-modal-backdrop";
+  backdrop.dataset.dismissible = dismissible ? "true" : "false";
   backdrop.className = "fixed inset-0 z-[100] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 opacity-0 transition-opacity duration-200";
+  const closeButtonHtml = dismissible
+    ? `<button id="app-modal-close" aria-label="Tutup modal" class="text-slate-400 hover:text-maroon-700 hover:bg-slate-100 rounded-lg w-8 h-8 flex items-center justify-center transition cursor-pointer">
+  <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+  </button>`
+    : "";
   backdrop.innerHTML = `
-  <div class="bg-white w-full ${sizeClass} rounded-2xl shadow-2xl max-h-[90vh] flex flex-col scale-95 transition-transform duration-200" id="app-modal-panel">
+  <div class="bg-white w-full ${sizeClass} rounded-2xl shadow-2xl max-h-[90vh] flex flex-col scale-95 transition-transform duration-200" id="app-modal-panel" role="dialog" aria-modal="true">
   <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100">
   <h3 class="text-lg font-semibold text-slate-800">${title}</h3>
-  <button id="app-modal-close" class="text-slate-400 hover:text-maroon-700 hover:bg-slate-100 rounded-lg w-8 h-8 flex items-center justify-center transition cursor-pointer">
-  <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-  </button>
+  ${closeButtonHtml}
   </div>
   <div class="px-6 py-5 overflow-y-auto flex-1">${modalBody}</div>
   ${footerHtml ? `<div class="px-6 py-4 border-t border-slate-100 flex justify-end gap-2">${footerHtml}</div>` : ""}
@@ -931,8 +938,10 @@ export function openModal(options, bodyArg = "", extraArg = {}) {
     const panel = backdrop.querySelector("#app-modal-panel");
     if (panel) panel.classList.remove("scale-95");
   });
-  backdrop.addEventListener("click", (e) => { if (e.target === backdrop) closeModal(); });
-  backdrop.querySelector("#app-modal-close").addEventListener("click", closeModal);
+  if (dismissible) {
+    backdrop.addEventListener("click", (e) => { if (e.target === backdrop) closeModal(); });
+    backdrop.querySelector("#app-modal-close")?.addEventListener("click", closeModal);
+  }
   if (onMount) onMount(backdrop);
   return backdrop;
 }
