@@ -21,7 +21,7 @@ import {
 } from "../maternity-leave.mjs";
 import { leaveInputDate, leaveInputDisplay, matchesLeaveExportPeriod } from "../leave-export.mjs";
 import { getAutoJatahTahunan, monthsSinceJoin } from "../leave-entitlement.mjs";
-import { resolveLeaveBranchScope, filterEmployeesForLeaveBranch, filterLeaveRowsForBranch, filterLeaveRowsForEmployees } from "../leave-scope.mjs";
+import { resolveLeaveBranchScope, filterEmployeesForLeaveBranch, filterLeaveRowsForBranch, filterLeaveRowsForEmployees, filterActiveLeaveEmployees } from "../leave-scope.mjs";
 import { leaveApprovalSelectHtml } from "../leave-approval-ui.js";
 import { applyMasterCutiApprovalStatus } from "../leave-approval-service.js";
 
@@ -491,7 +491,7 @@ export async function mount(container, { session }) {
  bawahanNames = await getBawahanNames(session.nama);
  }
 
-    const rawActive = snapK.filter(k => (k.aktif_tdk_aktif||"AKTIF").toUpperCase() === "AKTIF" && k.nama_karyawan && k.nama_karyawan.trim() !== "");
+    const rawActive = filterActiveLeaveEmployees(snapK);
     const uniqueMap = new Map();
     for (const k of rawActive) {
       const nikKey = (k.nik_karyawan || k.nik || "").toString().trim().toUpperCase();

@@ -1,4 +1,28 @@
+import { employeeIsActive } from "./master-employee-dashboard.mjs";
+
 const CENTRAL_LEAVE_ROLES = new Set(['HRD', 'SUPERADMIN', 'DIREKTUR', 'GM']);
+
+/**
+ * Karyawan yang boleh tampil di layar cuti: status aktif menurut aturan yang
+ * sama dengan Dashboard Data Karyawan (tahan spasi/alias status lama) dan
+ * memiliki nama (field `nama_karyawan` atau fallback `nama`).
+ * Karyawan berstatus TIDAK AKTIF / NONAKTIF / RESIGN tetap disembunyikan.
+ */
+export function filterActiveLeaveEmployees(employees = []) {
+  const rows = [];
+  (Array.isArray(employees) ? employees : []).forEach(employee => {
+    if (!employee || !employeeIsActive(employee)) return;
+    const currentName = String(employee.nama_karyawan ?? "");
+    if (currentName.trim() !== "") {
+      rows.push(employee);
+      return;
+    }
+    const aliasName = String(employee.nama ?? "").trim();
+    if (!aliasName) return;
+    rows.push({ ...employee, nama_karyawan: aliasName });
+  });
+  return rows;
+}
 
 function normalizeToken(value) {
   return String(value || '').trim().toUpperCase();

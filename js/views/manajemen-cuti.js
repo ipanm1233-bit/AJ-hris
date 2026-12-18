@@ -2,6 +2,7 @@ import { db, COL, collection, doc, updateDoc, getDocs, query, where } from "../f
 import { fsGetAll, toast, escapeHtml, smartParseDate, toNumber, getCalculatedJatahCuti, getCarryoverPercentage, calculateCarryoverJatah, openModal, closeModal } from "../utils.js";
 import { emptyState } from "../components.js";
 import { getAutoJatahTahunan, monthsSinceJoin } from "../leave-entitlement.mjs";
+import { filterActiveLeaveEmployees } from "../leave-scope.mjs";
 
 export async function mount(container, { session }) {
   // Memastikan library pembaca Excel (SheetJS) ter-load dengan aman
@@ -464,7 +465,7 @@ export async function mount(container, { session }) {
       fsGetAll(COL.MASTER_KARYAWAN),
       fsGetAll(COL.MASTER_CUTI)
     ]);
-    allKaryawan = dataKaryawan.filter(k => (k.aktif_tdk_aktif || "AKTIF").toUpperCase() === "AKTIF" && k.nama_karyawan && k.nama_karyawan.trim() !== "");
+    allKaryawan = filterActiveLeaveEmployees(dataKaryawan);
     allKaryawan.sort((a,b) => (a.nama_karyawan||"").localeCompare(b.nama_karyawan||"", "id", { sensitivity: "base" }));
     allCuti = dataCuti || [];
 
