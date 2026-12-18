@@ -1,4 +1,4 @@
-﻿/**
+/**
  * =====================================================================
  * APP.JS â€” Mesin Router Utama SPA (Hash-based, tanpa reload halaman)
  * Portal HRIS & Operasional CV Andela Jaya
