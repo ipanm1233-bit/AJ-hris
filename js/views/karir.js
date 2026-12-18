@@ -97,7 +97,7 @@ export async function mount(container, { params, session }) {
       }
 
       // If no vacancies, seed default open vacancies for immediate testing
-      if (allVacancies.length === 0 && session && ["HRD", "SUPERADMIN"].includes(String(session.role || "").toUpperCase())) {
+      if (allVacancies.length === 0 && session && ["HRD", "HRGA", "SUPERADMIN"].includes(String(session.role || "").toUpperCase())) {
         const defaultList = [
           {
             id: "VAC-001",

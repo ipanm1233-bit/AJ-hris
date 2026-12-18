@@ -10,7 +10,7 @@ export async function mount(container, { session }) {
  container.innerHTML = `<div class="max-w-7xl mx-auto pb-10"><h1 class="text-2xl font-bold text-slate-800 mb-6">Riwayat Pengajuan</h1><div id="riwayat-list">${skeletonRows(4)}</div></div>`;
  
  const listEl = container.querySelector("#riwayat-list");
- const isHrd = session.role === "HRD" || session.role === "SUPERADMIN";
+ const isHrd = ["HRD", "HRGA"].includes(session.role) || session.role === "SUPERADMIN";
 
  try {
  const allReq = isHrd

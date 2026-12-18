@@ -45,7 +45,7 @@ async function isKnownRecipient(db, email) {
 }
 
 async function handleBroadcastUpload(req, res, context) {
-  if (!['HRD', 'SUPERADMIN'].includes(context.user.role)) {
+  if (!['HRD', 'HRGA', 'SUPERADMIN'].includes(context.user.role)) {
     return res.status(403).json({ success: false, error: 'Hanya HRD yang dapat mengunggah lampiran publikasi.' });
   }
   assertAllowedKeys(req.body || {}, ['action', 'fileName', 'mimeType', 'base64', 'publicationId']);
@@ -180,7 +180,7 @@ module.exports = async function handler(req, res) {
   try {
     const context = await requireFirebaseAuth(req, res);
     if (!context) return;
-    const privilegedRoles = new Set(['HRD', 'SUPERADMIN', 'GM', 'MANAGER', 'FINANCE']);
+    const privilegedRoles = new Set(['HRD', 'HRGA', 'SUPERADMIN', 'GM', 'MANAGER', 'FINANCE']);
     const hourlyLimit = privilegedRoles.has(context.user.role) ? 150 : 30;
     if (!enforceRateLimit(req, res, { namespace: 'send-email', key: context.user.uid, limit: hourlyLimit, windowMs: 60 * 60_000 })) return;
     if (req.body?.action === 'upload_broadcast') return handleBroadcastUpload(req, res, context);

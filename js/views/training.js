@@ -21,8 +21,8 @@ const C = {
 const esc = value => escapeHtml(value ?? "");
 const val = (root, selector) => root.querySelector(selector)?.value?.trim() || "";
 const roleIn = (session, roles) => roles.includes(String(session.role || "").toUpperCase());
-const isHrd = session => roleIn(session, ["HRD", "SUPERADMIN"]);
-const isManagement = session => roleIn(session, ["HRD", "SUPERADMIN", "GM", "DIREKTUR", "MANAGER", "BRANCH MANAGER", "SPV", "ATASAN"]);
+const isHrd = session => roleIn(session, ["HRD", "HRGA", "SUPERADMIN"]);
+const isManagement = session => roleIn(session, ["HRD", "HRGA", "SUPERADMIN", "GM", "DIREKTUR", "MANAGER", "BRANCH MANAGER", "SPV", "ATASAN"]);
 const myNik = session => String(session.nik || session.nik_karyawan || "").trim();
 const money = value => `Rp${Number(value || 0).toLocaleString("id-ID")}`;
 const dateText = value => value ? new Date(`${String(value).slice(0, 10)}T00:00:00`).toLocaleDateString("id-ID") : "-";
@@ -560,7 +560,7 @@ async function renderAnalysis(wrap, session, data, reload) {
   wrap.innerHTML = `<div><h2 class="text-lg font-bold text-slate-800">Analisis Kebutuhan Pelatihan</h2><p class="text-xs text-slate-400">Gap = level harapan − level saat ini; prioritas mempertimbangkan gap, urgensi, dan dampak bisnis.</p></div><div class="bg-white rounded-2xl border border-slate-100 p-4 flex flex-wrap gap-3">${select("Cabang", "filter-branch", [["","Semua"], ...branches.map(x=>[x,x])])}${select("Divisi", "filter-division", [["","Semua"], ...divisions.map(x=>[x,x])])}</div><div id="analysis-table"></div>`;
   const draw = () => {
     const branch = val(wrap,"#filter-branch"), division = val(wrap,"#filter-division");
-    const rows = data.needs.filter(n => branchMatches(branchScope, n.cabang) && (!branch || n.cabang === branch) && (!division || n.divisi === division) && (!isManagement(session) || roleIn(session,["HRD","SUPERADMIN","GM","DIREKTUR"]) || !session.cabang || n.cabang === session.cabang));
+    const rows = data.needs.filter(n => branchMatches(branchScope, n.cabang) && (!branch || n.cabang === branch) && (!division || n.divisi === division) && (!isManagement(session) || roleIn(session,["HRD","HRGA","SUPERADMIN","GM","DIREKTUR"]) || !session.cabang || n.cabang === session.cabang));
     wrap.querySelector("#analysis-table").innerHTML = `<div class="overflow-x-auto bg-white rounded-2xl border border-slate-100 shadow-sm"><table class="min-w-full text-xs"><thead class="bg-slate-50 text-slate-500"><tr>${["Karyawan","Cabang / Divisi","Kompetensi","Level","Prioritas","Validasi atasan"].map(h=>`<th class="px-4 py-3 text-left">${h}</th>`).join("")}</tr></thead><tbody>${rows.sort((a,b)=>needPriorityScore(b)-needPriorityScore(a)).map(n => `<tr class="border-t border-slate-100"><td class="px-4 py-3"><b>${esc(n.nama)}</b><br><span class="text-slate-400">${esc(n.nik)}</span></td><td class="px-4 py-3">${esc(n.cabang)}<br>${esc(n.divisi)}</td><td class="px-4 py-3"><b>${esc(n.competency_name)}</b><br><span class="text-slate-400">${esc(n.reason)}</span></td><td class="px-4 py-3">${n.current_level} → ${n.expected_level}<br><b>Gap ${competencyGap(n.expected_level,n.current_level)}</b></td><td class="px-4 py-3"><b>${priorityLabel(needPriorityScore(n))}</b><br>${needPriorityScore(n)} poin</td><td class="px-4 py-3">${n.validation_status === "VALIDATED" ? `<span class="text-emerald-600 font-bold">Tervalidasi</span><br>${esc(n.manager_note)}` : isManagement(session) ? `<button data-validate="${n.id}" class="rounded bg-maroon-700 px-3 py-2 text-white">Validasi</button>` : "Menunggu"}</td></tr>`).join("") || `<tr><td colspan="6" class="p-8 text-center text-slate-400">Belum ada data sesuai filter.</td></tr>`}</tbody></table></div>`;
     wrap.querySelectorAll("[data-validate]").forEach(btn => btn.onclick = () => validationModal(rows.find(n=>n.id===btn.dataset.validate), session, reload));
   };

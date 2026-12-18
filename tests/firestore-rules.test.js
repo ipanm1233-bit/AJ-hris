@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { before, after, beforeEach, test } = require('node:test');
 const { initializeTestEnvironment, assertFails, assertSucceeds } = require('@firebase/rules-unit-testing');
-const { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where } = require('firebase/firestore');
+const { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, updateDoc, where } = require('firebase/firestore');
 
 let env;
 
@@ -190,4 +190,33 @@ test('signed-in HRD can list evaluation cycles while anonymous and staff writes 
   await assertFails(getDocs(collection(env.unauthenticatedContext().firestore(), 'evaluation_cycles')));
   const employee = env.authenticatedContext('employee', claims()).firestore();
   await assertFails(setDoc(doc(employee, 'evaluation_cycles', 'cycle-3'), { status: 'PENDING' }));
+});
+
+test('role HRGA dikenali seperti HRD pada rules (kendaraan, kontrak, inventory, akun)', async () => {
+  const hrga = env.authenticatedContext('hrga', claims({ role: 'HRGA' })).firestore();
+  const staff = env.authenticatedContext('staff', claims({ role: 'STAFF' })).firestore();
+  await assertSucceeds(setDoc(doc(hrga, 'master_kendaraan', 'B1'), { no_polisi: 'B 1 A' }));
+  await assertSucceeds(setDoc(doc(hrga, 'master_kontrak', 'K1'), { nama_karyawan: 'Budi' }));
+  await assertSucceeds(setDoc(doc(hrga, 'master_inventory', 'I1'), { nama_barang: 'Laptop' }));
+  await assertSucceeds(setDoc(doc(hrga, 'users', 'HRGAUSER'), { username: 'HRGAUSER' }));
+  await assertFails(setDoc(doc(staff, 'master_kendaraan', 'B2'), { no_polisi: 'B 2 B' }));
+});
+
+test('morning_brief_todos hanya dapat diakses pemilik uid', async () => {
+  const owner = env.authenticatedContext('owner', claims({ role: 'HRGA' })).firestore();
+  const other = env.authenticatedContext('other', claims({ role: 'HRGA' })).firestore();
+  await assertSucceeds(setDoc(doc(owner, 'morning_brief_todos', 'todo-1'), {
+    uid: 'owner', title: 'Kirim laporan', due_at: '2026-12-18T03:00:00.000Z', done: false
+  }));
+  await assertFails(setDoc(doc(other, 'morning_brief_todos', 'todo-2'), {
+    uid: 'owner', title: 'Palsu', due_at: '2026-12-18T03:00:00.000Z', done: false
+  }));
+  await assertSucceeds(getDocs(query(collection(owner, 'morning_brief_todos'), where('uid', '==', 'owner'))));
+  await assertFails(getDocs(query(collection(other, 'morning_brief_todos'), where('uid', '==', 'owner'))));
+  await assertFails(getDoc(doc(other, 'morning_brief_todos', 'todo-1')));
+  await assertSucceeds(updateDoc(doc(owner, 'morning_brief_todos', 'todo-1'), { done: true }));
+  await assertFails(updateDoc(doc(owner, 'morning_brief_todos', 'todo-1'), { uid: 'other' }));
+  await assertFails(updateDoc(doc(other, 'morning_brief_todos', 'todo-1'), { done: true }));
+  await assertFails(deleteDoc(doc(other, 'morning_brief_todos', 'todo-1')));
+  await assertSucceeds(deleteDoc(doc(owner, 'morning_brief_todos', 'todo-1')));
 });

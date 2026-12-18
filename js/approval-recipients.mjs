@@ -17,7 +17,7 @@
  *      SELALU dikecualikan, walaupun ber-divisi HRGA atau salah input role.
  */
 
-export const HR_ROLES = ["HRD", "SUPERADMIN"];
+export const HR_ROLES = ["HRD", "HRGA", "SUPERADMIN"];
 
 /** Jabatan yang menandakan pekerjaan HR/kepegawaian. */
 export const HR_JABATAN_PATTERN = /\b(hrd|hrga|sdm|human resource|personalia|recruitment|rekrutmen|talent)\b/i;

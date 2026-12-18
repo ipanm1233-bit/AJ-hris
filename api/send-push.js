@@ -30,7 +30,7 @@ module.exports = async function handler(req, res) {
     if (tokens.length > 500 || String(title || '').length > 120 || String(body || '').length > 500) {
       return res.status(413).json({ success: false, error: 'Payload notifikasi melebihi batas keamanan.' });
     }
-    const privilegedRoles = new Set(['HRD', 'SUPERADMIN', 'GM', 'MANAGER']);
+    const privilegedRoles = new Set(['HRD', 'HRGA', 'SUPERADMIN', 'GM', 'MANAGER']);
     if (!privilegedRoles.has(context.user.role)) {
       if (tokens.length > 50) return res.status(413).json({ success: false, error: 'Terlalu banyak penerima notifikasi.' });
       for (const token of tokens) {

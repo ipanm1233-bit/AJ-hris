@@ -73,7 +73,7 @@ function getTwoRunningMonthsRange() {
 
 export async function mount(container, { session, params } = {}) {
  const userRole = (session?.role || "").toUpperCase();
- const roleIsHrdOrAdmin = ["HRD", "SUPERADMIN", "ADMIN"].includes(userRole);
+ const roleIsHrdOrAdmin = ["HRD", "HRGA", "SUPERADMIN", "ADMIN"].includes(userRole);
  const canViewDashboard = roleIsHrdOrAdmin || await hasSubMenuAccess("absensi", "dashboard", session);
  // "isHrdOrAdmin" sekarang final ditentukan lewat Pengaturan > Akses Menu >
  // Manajemen Absensi > Proses & Tarif Laporan -- default-nya tetap sama
@@ -215,7 +215,7 @@ export async function mount(container, { session, params } = {}) {
    finally { btnReconcileFinger.disabled = false; btnReconcileFinger.textContent = 'Petakan ulang finger'; }
   };
  }
- if (btnMachineUsers && ['HRD', 'SUPERADMIN'].includes(userRole)) {
+ if (btnMachineUsers && ['HRD', 'HRGA', 'SUPERADMIN'].includes(userRole)) {
   btnMachineUsers.classList.remove('hidden');
   btnMachineUsers.onclick = async () => {
    try {

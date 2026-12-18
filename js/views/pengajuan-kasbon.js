@@ -54,7 +54,7 @@ const DEFAULT_KASBON_CATEGORIES = [
 ];
 
 export async function mount(container, { session }) {
- const roleIsHrd = ["HRD", "SUPERADMIN", "FINANCE", "MANAGER", "SPV", "DIREKTUR", "BRANCH MANAGER"].includes((session.role || "").toUpperCase());
+ const roleIsHrd = ["HRD", "HRGA", "SUPERADMIN", "FINANCE", "MANAGER", "SPV", "DIREKTUR", "BRANCH MANAGER"].includes((session.role || "").toUpperCase());
  const isHrd = roleIsHrd || await hasSubMenuAccess("pengajuan-kasbon", "pengaturan_kategori", session);
 
  // GM (tanpa override) hanya boleh melihat & export/print + setujui/tolak → sembunyikan aksi tulis

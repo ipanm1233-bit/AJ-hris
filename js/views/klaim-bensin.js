@@ -60,7 +60,7 @@ export async function mount(container, { session }) {
  }
 
  // CABANG ADMIN SWITCHING (CIREBON vs MALANG)
- const isHrd = session.role === "HRD" || session.role === "SUPERADMIN";
+ const isHrd = ["HRD", "HRGA"].includes(session.role) || session.role === "SUPERADMIN";
  if (!isHrd && tabAdminBtn) {
  tabAdminBtn.style.display = "none";
  }

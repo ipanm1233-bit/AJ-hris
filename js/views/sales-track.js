@@ -23,7 +23,7 @@ export async function mount(container, { session } = {}) {
   const userCabang = (activeSession.cabang || "").trim().toUpperCase();
 
   // Role Access Levels
-  const isSuperOrHrd = ["SUPERADMIN", "ADMIN", "HRD", "DIREKTUR", "DIRECTOR", "GM"].includes(userRole);
+  const isSuperOrHrd = ["SUPERADMIN", "ADMIN", "HRD", "HRGA", "DIREKTUR", "DIRECTOR", "GM"].includes(userRole);
   const isSpvOrKoordinatorSales = !isSuperOrHrd && (
     ["SPV", "KOORDINATOR", "MANAGER", "BRANCH MANAGER"].includes(userRole) ||
     userPosisi.includes("SPV") ||

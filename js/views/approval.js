@@ -104,7 +104,7 @@ function isEligible(row, session) {
  }
 
  if (stepUpper === "HRD" || stepUpper === "HR") {
- const isHrd = myRole === "HRD" || myRole === "ADMIN" || myRole === "ADMINISTRATOR" || myRole === "SUPERADMIN";
+ const isHrd = myRole === "HRD" || myRole === "HRGA" || myRole === "ADMIN" || myRole === "ADMINISTRATOR" || myRole === "SUPERADMIN";
  return isHrd;
  }
 
@@ -164,7 +164,7 @@ function renderList(container, session, tab) {
     const potongHari = r.potong_gaji_hari || (r.detail && r.detail.potong_gaji_hari) || r.jumlah_hari || 1;
 
     const roleUpper = String(session.role || "").toUpperCase();
-    const canSendManual = isEligible(r, session) || ["HRD", "ADMIN", "ADMINISTRATOR", "SUPERADMIN"].includes(roleUpper);
+    const canSendManual = isEligible(r, session) || ["HRD", "HRGA", "ADMIN", "ADMINISTRATOR", "SUPERADMIN"].includes(roleUpper);
 
     return `
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 ${isPotongGaji ? "ring-2 ring-rose-300 bg-rose-50/20" : ""}">
@@ -280,7 +280,7 @@ async function sendManualApprovalNotification(row, session, button) {
 
 function showDetail(row, session) {
  const detail = row.detail || {};
- const isHrd = session.role === "HRD";
+ const isHrd = ["HRD", "HRGA"].includes(session.role);
  const isKlaimBensin = row.form_id === "F-KLAIM-BENSIN" || (row.nama_form || "").toLowerCase().includes("bensin");
  const isPending = row.status_final === "MENUNGGU";
  const canEdit = isHrd && isKlaimBensin && isPending;
@@ -496,7 +496,7 @@ async function processAction(row, action, note, session, recommendedBudget = nul
  // dipakai sebagai penentu boleh/tidaknya pengajuan masuk rekap email.
  const actingRole = String(session.role || "").toUpperCase().trim();
  const stepLabel = String((row.approval_flow || [])[idx] || "").toUpperCase().trim();
- const actingAsHrd = ["HRD", "HR", "SUPERADMIN"].includes(actingRole) || ["HRD", "HR"].includes(stepLabel);
+ const actingAsHrd = ["HRD", "HRGA", "HR", "SUPERADMIN"].includes(actingRole) || ["HRD", "HRGA", "HR"].includes(stepLabel);
  if (isLeaveRequestRecord(row) && actingAsHrd) {
    const hrdStatus = action === "REJECT"
      ? LEAVE_APPROVAL_STATUS.REJECTED

@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const { requireFirebaseAuth, enforceRateLimit, writeAuditLog, assertAllowedKeys, normalizeRole } = require('../lib/security.js');
 const { strongPassword } = require('../lib/password-policy.js');
 
-const ALLOWED_ROLES = new Set(['HRD', 'GM', 'FINANCE', 'SPV', 'ATASAN', 'MANAGER', 'BRANCH MANAGER', 'SALES', 'STAFF', 'DRIVER', 'HELPER', 'WAREHOUSE', 'GA', 'BACK OFFICE', 'BACKOFFICE']);
+const ALLOWED_ROLES = new Set(['HRD', 'HRGA', 'GM', 'FINANCE', 'SPV', 'ATASAN', 'MANAGER', 'BRANCH MANAGER', 'SALES', 'STAFF', 'DRIVER', 'HELPER', 'WAREHOUSE', 'GA', 'BACK OFFICE', 'BACKOFFICE']);
 
 function internalEmail(username) {
   const hash = crypto.createHash('sha256').update(username).digest('hex').slice(0, 32);
@@ -15,7 +15,7 @@ function validEmail(value) {
 
 module.exports = async function handler(req, res) {
   if (!['POST', 'PATCH'].includes(req.method)) return res.status(405).json({ success: false, error: 'Metode tidak diizinkan.' });
-  const context = await requireFirebaseAuth(req, res, { roles: ['HRD', 'SUPERADMIN'] });
+  const context = await requireFirebaseAuth(req, res, { roles: ['HRD', 'HRGA', 'SUPERADMIN'] });
   if (!context) return;
   if (!enforceRateLimit(req, res, { namespace: 'admin-user', key: context.user.uid, limit: 40, windowMs: 60 * 60_000 })) return;
 

@@ -5,7 +5,7 @@ import { MENU_CONFIG, PERMISSION_CATALOG, ROLE_PERMISSIONS_PRESETS, DEFAULT_EMPL
 import { authFetch } from "../api-client.js";
 
 export async function mount(container, { session }) {
-	const isHrd = session.role === "HRD";
+	const isHrd = ["HRD", "HRGA"].includes(session.role);
 	const tabBtnUsers = container.querySelector("#tab-btn-users");
 	if (tabBtnUsers) tabBtnUsers.classList.toggle("hidden", !isHrd);
 	const stPanelUsers = container.querySelector("#st-panel-users");
@@ -320,7 +320,7 @@ async function loadUsersTab(container) {
 				{ name: "username", label: "Username", type: "text", required: true },
 				{ name: "password", label: "Password Baru (kosongkan jika tidak diubah)", type: "text" },
 				{ name: "nama", label: "Nama Lengkap", type: "text", required: true },
-				{ name: "role", label: "Role", type: "select", required: true, options: ["HRD", "GM", "FINANCE", "SPV", "MANAGER", "BRANCH MANAGER", "SALES", "STAFF", "DRIVER", "WAREHOUSE"] },
+				{ name: "role", label: "Role", type: "select", required: true, options: ["HRD", "GM", "FINANCE", "SPV", "MANAGER", "BRANCH MANAGER", "SALES", "STAFF", "DRIVER", "WAREHOUSE", "HRGA"] },
 				{ name: "posisi", label: "Posisi / Jabatan", type: "text" },
 				{ name: "email", label: "Email", type: "text" },
 				{ name: "nik", label: "NIK (tautkan ke Master Karyawan)", type: "text", full: true },

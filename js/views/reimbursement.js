@@ -57,7 +57,7 @@ const DEFAULT_TYPES = [
 ];
 
 export async function mount(container, { session }) {
-  const roleIsManagement = ["HRD", "SUPERADMIN", "FINANCE", "MANAGER", "SPV", "GM", "DIREKTUR", "BRANCH MANAGER"].includes((session.role || "").toUpperCase());
+  const roleIsManagement = ["HRD", "HRGA", "SUPERADMIN", "FINANCE", "MANAGER", "SPV", "GM", "DIREKTUR", "BRANCH MANAGER"].includes((session.role || "").toUpperCase());
   // "isManagement" sekarang final ditentukan oleh hak akses sub-menu HRD
   // (Pengaturan > Akses Menu), bukan cuma role statis -- HRD bisa override
   // per-user lewat sub-menu "Daftar Pengajuan (Semua Karyawan)".

@@ -29,7 +29,7 @@ export const JENIS_IZIN_MAP = {
 
 export async function mount(container, { session }) {
  const userRole = (session.role || "").toUpperCase();
- const roleIsHrdOrAdmin = ["HRD", "SUPERADMIN", "ADMIN", "ADMINISTRATOR", "DIREKTUR", "GM"].includes(userRole);
+ const roleIsHrdOrAdmin = ["HRD", "HRGA", "SUPERADMIN", "ADMIN", "ADMINISTRATOR", "DIREKTUR", "GM"].includes(userRole);
  // "isHrdOrAdmin" di sini berarti "boleh lihat semua pengajuan izin" --
  // default-nya sama seperti sebelumnya untuk role manajemen, TAPI HRD
  // sekarang bisa memberi akses ini ke karyawan lain lewat Akses Menu.

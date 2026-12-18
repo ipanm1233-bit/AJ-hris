@@ -23,7 +23,7 @@ const { requireFirebaseAuth, enforceRateLimit, writeAuditLog } = require('../lib
 
 const REKOMENDASI = ["PERMANEN", "PERPANJANG", "BERHENTI"];
 const DECISIONS = ["PERMANEN", "PERPANJANG", "BERHENTI"];
-const HR_ROLES = ["HRD", "SUPERADMIN", "GM", "DIREKTUR"];
+const HR_ROLES = ["HRD", "HRGA", "SUPERADMIN", "GM", "DIREKTUR"];
 const EMAIL_FIELDS = ["email", "email_karyawan", "email_perusahaan", "email_pribadi", "email_personal", "email_aktif", "auth_email"];
 
 let transporter = null;
@@ -224,7 +224,7 @@ module.exports = async function handler(req, res) {
       const hrdUsers = [];
       usersSnap.forEach(d => {
         const u = d.data();
-        if (String(u.role || "").toUpperCase() === "HRD" || String(u.role || "").toUpperCase() === "SUPERADMIN") {
+        if (["HRD", "HRGA", "SUPERADMIN"].includes(String(u.role || "").toUpperCase())) {
           hrdUsers.push({ id: d.id, username: String(u.username || d.id || ""), nama: String(u.nama || ""), nik: String(u.nik || ""), email: pickEmail(u), data: u });
         }
       });

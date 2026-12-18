@@ -10,7 +10,7 @@ export async function mount(container, { session, params }) {
 	// Sync session data with Firestore database & RBAC permissions cache
 	const activeSession = (await syncSessionWithDb(session)) || session;
 	const permSummary = await getUserPermissionSummary(activeSession);
-	const isHrd = activeSession.role === "HRD" || activeSession.role === "SUPERADMIN";
+	const isHrd = ["HRD", "HRGA"].includes(activeSession.role) || activeSession.role === "SUPERADMIN";
 
 	// Load Karyawan Details
 	let k = null;

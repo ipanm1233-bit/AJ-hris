@@ -5,7 +5,7 @@ import { COMPANY_NAME, logoImgTag, isoDocHeaderTable } from "../branding.js";
 import { hasSubMenuAccess, canEditModuleData, resolveBranchScope, branchMatches } from "../auth.js";
 
 export async function mount(container, { session }) {
- const roleIsHrd = session.role === "HRD" || session.role === "SUPERADMIN" || session.role === "DIREKTUR" || session.role === "MANAGER" || session.role === "ATASAN";
+ const roleIsHrd = ["HRD", "HRGA"].includes(session.role) || session.role === "SUPERADMIN" || session.role === "DIREKTUR" || session.role === "MANAGER" || session.role === "ATASAN";
  const isHrd = roleIsHrd || await hasSubMenuAccess("performance-review", "semua_review", session);
  const canEdit = await canEditModuleData(session);
  const tabHeader = container.querySelector("#review-tab-header");

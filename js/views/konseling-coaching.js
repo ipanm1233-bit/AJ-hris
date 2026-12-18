@@ -174,7 +174,7 @@ function filterCasesByRole(cases) {
   const uname = (currentSession?.username || "").toUpperCase();
   const userNik = String(currentSession?.nik || "");
 
-  if (role === "SUPERADMIN" || role === "HRD") {
+  if (role === "SUPERADMIN" || role === "HRD" || role === "HRGA") {
     return cases;
   }
 
@@ -1221,7 +1221,7 @@ function showCaseFormModal(caseId = null, prefill = {}) {
         <label class="block font-semibold text-slate-700">Pertimbangan HR dan riwayat pembinaan
           <textarea id="kc-policy-rationale" rows="2" class="w-full mt-1 border border-slate-200 rounded-lg p-2 bg-white" placeholder="Jelaskan kronologi, dampak, upaya coaching sebelumnya, dan alasan tindak lanjut">${escapeHtml(existing?.policy_review?.rationale || '')}</textarea>
         </label>
-        ${["HRD", "SUPERADMIN"].includes((currentSession?.role || "").toUpperCase()) ? `
+        ${["HRD", "HRGA", "SUPERADMIN"].includes((currentSession?.role || "").toUpperCase()) ? `
           <label class="block font-semibold text-slate-700">Rekomendasi HR
             <select id="kc-policy-decision" class="w-full mt-1 border border-slate-200 rounded-lg p-2 bg-white">
               ${POLICY_DECISIONS.map(v => `<option value="${v}" ${v === (existing?.policy_review?.decision || POLICY_DECISIONS[0]) ? 'selected' : ''}>${v}</option>`).join('')}
@@ -1327,7 +1327,7 @@ function showCaseFormModal(caseId = null, prefill = {}) {
         toast("Silakan isi nama karyawan dan deskripsi fakta masalah.", "warning");
         return;
       }
-      if (policyDecision === "Tinjau untuk SP" && !["HRD", "SUPERADMIN"].includes((currentSession?.role || "").toUpperCase())) {
+      if (policyDecision === "Tinjau untuk SP" && !["HRD", "HRGA", "SUPERADMIN"].includes((currentSession?.role || "").toUpperCase())) {
         toast("Hanya HRD yang dapat mengusulkan peninjauan SP.", "warning");
         return;
       }

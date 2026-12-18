@@ -16,7 +16,7 @@ import {
 
 const esc = value => escapeHtml(value ?? "");
 const today = () => localDateStr() || new Date().toISOString().slice(0, 10);
-const isHrdSession = session => ["HRD", "SUPERADMIN"].includes(String(session?.role || "").toUpperCase());
+const isHrdSession = session => ["HRD", "HRGA", "SUPERADMIN"].includes(String(session?.role || "").toUpperCase());
 const normalize = value => String(value ?? "").trim().toLowerCase();
 const dateText = value => value ? fmtDateShort(value) : "-";
 

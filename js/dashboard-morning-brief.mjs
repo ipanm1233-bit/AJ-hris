@@ -4,11 +4,12 @@
  * =====================================================================
  * Logika murni (tanpa DOM/Firebase) untuk popup ringkasan pagi dashboard
  * role HRD & HRGA:
- * - Karyawan cuti / izin hari ini
- * - Ulang tahun & anniversary kerja hari ini
+ * - Karyawan cuti / izin hari ini (HRD & HRGA)
+ * - Ulang tahun & anniversary kerja hari ini (HRD & HRGA)
  * - Kontrak karyawan yang perlu diproses (khusus HRGA)
- * - Perpanjangan KIR & STNK kendaraan (khusus HRGA)
+ * - Perpanjangan STNK, pajak 5 tahun, KIR & jadwal service kendaraan (khusus HRGA)
  * - Afirmasi positif harian (khusus HRGA)
+ * - To-do list pribadi berdeadline + pengingat perangkat (khusus HRGA)
  *
  * Semua tanggal dibandingkan sebagai tanggal WIB "YYYY-MM-DD" agar tidak
  * bergeser oleh zona waktu perangkat.
@@ -23,20 +24,27 @@ import {
 } from "./employee-dates.mjs";
 
 export const MORNING_BRIEF_ROLES = Object.freeze(["HRD", "HRGA"]);
-const ALL_MORNING_BRIEF_SECTIONS = Object.freeze([
+export const MORNING_BRIEF_ALL_SECTIONS = Object.freeze([
   "leave",
   "celebrations",
   "contracts",
   "vehicles",
   "affirmation",
+  "todos",
 ]);
 export const MORNING_BRIEF_ROLE_SECTIONS = Object.freeze({
-  HRD: ALL_MORNING_BRIEF_SECTIONS,
-  HRGA: ALL_MORNING_BRIEF_SECTIONS,
+  HRD: Object.freeze(["leave", "celebrations"]),
+  HRGA: MORNING_BRIEF_ALL_SECTIONS,
 });
 
 export const CONTRACT_DUE_WINDOW_DAYS = 60;
 export const VEHICLE_DUE_WINDOW_DAYS = 30;
+export const VEHICLE_SERVICE_DUE_WINDOW_DAYS = 14;
+
+export const MORNING_BRIEF_TODO_COLLECTION = "morning_brief_todos";
+export const TODO_TITLE_MAX_LENGTH = 160;
+export const TODO_REMINDER_LEAD_MINUTES = 30;
+export const TODO_REMINDER_STORAGE_PREFIX = "andela_morning_brief_todo_reminders_v1_";
 
 const MORNING_BRIEF_ACK_PREFIX = "andela_morning_brief_v2_";
 const INACTIVE_TOKENS = [
@@ -318,21 +326,32 @@ export function buildContractsDue(employees = [], dateKey = "", { days = CONTRAC
   return rows;
 }
 
-/** Jatuh tempo perpanjangan KIR & STNK tahunan kendaraan (<= batas hari, termasuk terlambat). */
-export function buildVehicleRenewals(vehicles = [], dateKey = "", { days = VEHICLE_DUE_WINDOW_DAYS } = {}) {
+const VEHICLE_RENEWAL_FIELDS = Object.freeze([
+  { key: "tgl_stnk_tahunan", label: "STNK Tahunan", days: VEHICLE_DUE_WINDOW_DAYS },
+  { key: "tgl_pajak_5thn", label: "Pajak 5 Tahunan", days: VEHICLE_DUE_WINDOW_DAYS },
+  { key: "tgl_kir", label: "KIR", days: VEHICLE_DUE_WINDOW_DAYS },
+  { key: "tgl_service_berikutnya", label: "Jadwal Rutin Service", days: VEHICLE_SERVICE_DUE_WINDOW_DAYS },
+]);
+
+/**
+ * Jatuh tempo legalitas & perawatan kendaraan:
+ * - STNK tahunan, pajak 5 tahunan, KIR: <= 30 hari
+ * - Jadwal rutin service: <= 14 hari
+ * Termasuk yang sudah terlewat. Opsi `days` (bila diisi) menimpa seluruh ambang.
+ */
+export function buildVehicleRenewals(vehicles = [], dateKey = "", { days } = {}) {
   const todayNumber = dateKeyToDayNumber(dateKey);
   if (todayNumber === null) return [];
-  const limit = Number.isFinite(Number(days)) ? Number(days) : VEHICLE_DUE_WINDOW_DAYS;
-  const fields = [
-    { key: "tgl_stnk_tahunan", label: "STNK Tahunan" },
-    { key: "tgl_kir", label: "KIR" },
-  ];
+  const override = days === null || days === undefined || days === ""
+    ? null
+    : (Number.isFinite(Number(days)) ? Number(days) : null);
   const rows = [];
   (Array.isArray(vehicles) ? vehicles : []).forEach((vehicle) => {
     if (!vehicle || typeof vehicle !== "object") return;
     const plate = String(vehicle.no_polisi || vehicle.plat_nomor || vehicle.nomor_polisi || "").trim() || "-";
     const name = `${vehicle.merk || ""} ${vehicle.tipe || ""}`.trim() || plate;
-    fields.forEach((field) => {
+    VEHICLE_RENEWAL_FIELDS.forEach((field) => {
+      const limit = override ?? field.days;
       const dueDate = normalizeDateOnly(vehicle[field.key]);
       const dueNumber = dateKeyToDayNumber(dueDate);
       if (dueNumber === null) return;
@@ -344,6 +363,7 @@ export function buildVehicleRenewals(vehicles = [], dateKey = "", { days = VEHIC
         type: field.label,
         dueDate,
         daysLeft,
+        windowDays: limit,
       });
     });
   });
@@ -361,12 +381,257 @@ export function getDailyPositiveAffirmation(dateKey = "") {
   return POSITIVE_AFFIRMATIONS[index];
 }
 
+/* ---------------------------------------------------------------------
+ * TO-DO LIST & PENGINGAT DEADLINE (khusus HRGA)
+ * ------------------------------------------------------------------- */
+
+function pad2(value) {
+  return String(value).padStart(2, "0");
+}
+
+function dateKeyFromMs(ms) {
+  if (!Number.isFinite(ms)) return "";
+  // Konversi ke WIB lalu baca komponen UTC agar tidak terpengaruh zona waktu perangkat.
+  const wib = new Date(ms + 7 * 3600000);
+  return `${wib.getUTCFullYear()}-${pad2(wib.getUTCMonth() + 1)}-${pad2(wib.getUTCDate())}`;
+}
+
+export function normalizeTodoTime(value) {
+  const match = String(value || "").trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (!match) return "";
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return "";
+  return `${pad2(hour)}:${pad2(minute)}`;
+}
+
+/** Gabungkan tanggal "YYYY-MM-DD" dan jam "HH:mm" WIB menjadi ISO timestamp UTC. */
+export function combineWibDateTime(dateKey, timeValue) {
+  const text = String(dateKey || "").trim();
+  const parsed = parseDateKey(text);
+  const time = normalizeTodoTime(timeValue);
+  if (!parsed || !time) return "";
+  const date = new Date(`${text}T${time}:00+07:00`);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toISOString();
+}
+
+export function todoId(todo = {}) {
+  return String(todo?.id || todo?._docId || "").trim();
+}
+
+export function todoDueAt(todo = {}) {
+  if (!todo || typeof todo !== "object") return "";
+  const raw = todo.due_at ?? todo.dueAt ?? todo.deadline ?? "";
+  if (raw) {
+    let date = null;
+    if (raw instanceof Date) date = raw;
+    else if (typeof raw?.toDate === "function") date = raw.toDate();
+    else date = new Date(raw);
+    if (date && !Number.isNaN(date.getTime())) return date.toISOString();
+  }
+  return combineWibDateTime(
+    todo.due_date || todo.dueDate || todo.tanggal || "",
+    todo.due_time || todo.dueTime || todo.jam || ""
+  );
+}
+
+export function validateTodoInput({ title = "", date = "", time = "", now = new Date() } = {}) {
+  const cleanTitle = String(title ?? "").replace(/\s+/g, " ").trim();
+  if (!cleanTitle) return { ok: false, error: "Judul to-do wajib diisi." };
+  if (cleanTitle.length > TODO_TITLE_MAX_LENGTH) {
+    return { ok: false, error: `Judul to-do maksimal ${TODO_TITLE_MAX_LENGTH} karakter.` };
+  }
+  const dateKey = String(date ?? "").trim();
+  const parsedDate = parseDateKey(dateKey);
+  if (!parsedDate) return { ok: false, error: "Tanggal deadline tidak valid." };
+  const dueDate = `${parsedDate.year}-${pad2(parsedDate.month)}-${pad2(parsedDate.day)}`;
+  const dueTime = normalizeTodoTime(time);
+  if (!dueTime) return { ok: false, error: "Jam deadline tidak valid (format HH:mm)." };
+  const dueAt = combineWibDateTime(dueDate, dueTime);
+  const dueMs = new Date(dueAt).getTime();
+  if (!Number.isFinite(dueMs)) return { ok: false, error: "Deadline tidak valid." };
+  const nowDate = now instanceof Date ? now : new Date(now);
+  if (!Number.isNaN(nowDate.getTime()) && dueMs <= nowDate.getTime()) {
+    return { ok: false, error: "Deadline harus di masa depan." };
+  }
+  return { ok: true, value: { title: cleanTitle, dueDate, dueTime, dueAt } };
+}
+
+export function normalizeTodoRecord(todo = {}) {
+  const object = todo && typeof todo === "object" ? todo : {};
+  const dueAt = todoDueAt(object);
+  let dueDate = normalizeDateOnly(object.due_date || object.dueDate || object.tanggal || "");
+  let dueTime = normalizeTodoTime(object.due_time || object.dueTime || object.jam || "");
+  if (dueAt) {
+    const ms = new Date(dueAt).getTime();
+    if (Number.isFinite(ms)) {
+      if (!dueDate) dueDate = dateKeyFromMs(ms);
+      if (!dueTime) {
+        const wib = new Date(ms + 7 * 3600000);
+        dueTime = `${pad2(wib.getUTCHours())}:${pad2(wib.getUTCMinutes())}`;
+      }
+    }
+  }
+  return {
+    ...object,
+    id: todoId(object),
+    title: String(object.title ?? object.judul ?? "").replace(/\s+/g, " ").trim(),
+    dueDate,
+    dueTime,
+    dueAt,
+    done: object.done === true || object.selesai === true,
+  };
+}
+
+export function isTodoDone(todo = {}) {
+  return normalizeTodoRecord(todo).done;
+}
+
+export function isTodoOverdue(todo = {}, now = new Date()) {
+  const item = normalizeTodoRecord(todo);
+  if (item.done || !item.dueAt) return false;
+  const nowDate = now instanceof Date ? now : new Date(now);
+  if (Number.isNaN(nowDate.getTime())) return false;
+  return new Date(item.dueAt).getTime() < nowDate.getTime();
+}
+
+export function sortTodos(todos = []) {
+  const timeOf = (value) => {
+    const ms = new Date(value).getTime();
+    return Number.isFinite(ms) ? ms : Number.MAX_SAFE_INTEGER;
+  };
+  return (Array.isArray(todos) ? todos : [])
+    .map(normalizeTodoRecord)
+    .sort((a, b) => {
+      if (a.done !== b.done) return a.done ? 1 : -1;
+      if (!a.done) {
+        const byDue = timeOf(a.dueAt) - timeOf(b.dueAt);
+        if (byDue !== 0) return byDue;
+      } else {
+        const byCompleted = timeOf(b.completed_at || b.updated_at || b.dueAt) - timeOf(a.completed_at || a.updated_at || a.dueAt);
+        if (byCompleted !== 0) return byCompleted;
+      }
+      return a.title.localeCompare(b.title, "id");
+    });
+}
+
+export function todoReminderStorageKey(session = {}) {
+  const raw = session?.uid || session?.username || session?.nik || session?.nama || "guest";
+  const safe = String(raw).trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "_") || "guest";
+  return `${TODO_REMINDER_STORAGE_PREFIX}${safe}`;
+}
+
+function readTodoReminderMap(session, storage) {
+  const store = resolveStorage(storage);
+  if (!store) return {};
+  try {
+    const raw = store.getItem(todoReminderStorageKey(session));
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function todoReminderMarker(todo = {}) {
+  const item = normalizeTodoRecord(todo);
+  const key = todoId(item) || item.title;
+  if (!key || !item.dueAt) return null;
+  return { key, marker: `${key}|${item.dueAt}` };
+}
+
+export function hasTodoReminderBeenSent(todo, session = {}, storage = null) {
+  const info = todoReminderMarker(todo);
+  if (!info) return false;
+  const map = readTodoReminderMap(session, storage);
+  return map[info.key] === info.marker;
+}
+
+export function markTodoReminderSent(todo, session = {}, storage = null) {
+  const store = resolveStorage(storage);
+  const info = todoReminderMarker(todo);
+  if (!store || !info) return false;
+  try {
+    const map = readTodoReminderMap(session, store);
+    map[info.key] = info.marker;
+    store.setItem(todoReminderStorageKey(session), JSON.stringify(map));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * To-do aktif yang deadline-nya sudah masuk jendela pengingat (default H-30 menit)
+ * atau sudah terlewat, dan belum pernah dikirimi pengingat untuk deadline tsb.
+ */
+export function buildTodoReminderCandidates(todos = [], now = new Date(), {
+  leadMinutes = TODO_REMINDER_LEAD_MINUTES,
+  session = {},
+  storage = null,
+} = {}) {
+  const nowDate = now instanceof Date ? now : new Date(now);
+  if (Number.isNaN(nowDate.getTime())) return [];
+  const lead = Number.isFinite(Number(leadMinutes)) ? Number(leadMinutes) : TODO_REMINDER_LEAD_MINUTES;
+  const seen = new Set();
+  const rows = [];
+  (Array.isArray(todos) ? todos : []).forEach((raw) => {
+    const todo = normalizeTodoRecord(raw);
+    if (todo.done || !todo.dueAt) return;
+    const dueMs = new Date(todo.dueAt).getTime();
+    if (!Number.isFinite(dueMs)) return;
+    const diffMs = dueMs - nowDate.getTime();
+    if (diffMs > lead * 60000) return;
+    const dedupe = `${todoId(todo) || todo.title}|${todo.dueAt}`;
+    if (seen.has(dedupe)) return;
+    seen.add(dedupe);
+    if (hasTodoReminderBeenSent(todo, session, storage)) return;
+    rows.push({
+      todo,
+      id: todoId(todo),
+      title: todo.title,
+      dueAt: todo.dueAt,
+      dueMs,
+      minutesUntilDue: Math.ceil(diffMs / 60000),
+      overdue: diffMs < 0,
+    });
+  });
+  rows.sort((a, b) => a.dueMs - b.dueMs);
+  return rows;
+}
+
+export function buildTodoReminderNotification(todo = {}, now = new Date()) {
+  const item = normalizeTodoRecord(todo);
+  const dueMs = new Date(item.dueAt).getTime();
+  const nowDate = now instanceof Date ? now : new Date(now);
+  const nowMs = nowDate.getTime();
+  const minutes = Number.isFinite(dueMs) && Number.isFinite(nowMs)
+    ? Math.ceil((dueMs - nowMs) / 60000)
+    : null;
+  let body = `Pengingat to-do: ${item.title || "Tanpa judul"}.`;
+  if (minutes !== null && minutes < 0) {
+    body = `Deadline sudah lewat ${Math.abs(minutes)} menit: ${item.title}. Segera selesaikan.`;
+  } else if (minutes === 0) {
+    body = `Deadline to-do "${item.title}" saat ini. Segera selesaikan.`;
+  } else if (minutes !== null) {
+    body = `Deadline to-do "${item.title}" dalam ${minutes} menit.`;
+  }
+  return {
+    title: "Pengingat To-Do",
+    body,
+    tag: `morning-todo-${item.id || "todo"}`,
+    link: "#dashboard",
+  };
+}
+
 export function buildMorningBriefData({
   role = "",
   dateKey = "",
   employees = [],
   leaves = [],
   vehicles = [],
+  todos = [],
 } = {}) {
   const sections = getMorningBriefSections(role);
   const celebrations = sections.includes("celebrations")
@@ -382,5 +647,6 @@ export function buildMorningBriefData({
     contractsDue: sections.includes("contracts") ? buildContractsDue(employees, dateKey) : [],
     vehicleRenewals: sections.includes("vehicles") ? buildVehicleRenewals(vehicles, dateKey) : [],
     affirmation: sections.includes("affirmation") ? getDailyPositiveAffirmation(dateKey) : "",
+    todos: sections.includes("todos") ? sortTodos(todos) : [],
   };
 }

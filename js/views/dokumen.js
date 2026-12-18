@@ -147,7 +147,7 @@ const DEFAULT_CLAUSES = {
 export async function mount(container, { session } = {}) {
  session = session || getSession();
  const gmViewOnly = String(session?.role || "").toUpperCase() === "GM" && !(await canEditModuleData(session));
- const isHrd = session.role === "HRD" || session.role === "SUPERADMIN";
+ const isHrd = ["HRD", "HRGA"].includes(session.role) || session.role === "SUPERADMIN";
  // Branch Manager hanya melihat dokumen karyawan cabangnya sendiri; role pusat bebas (branchScope = "")
  const branchScope = resolveBranchScope(session);
 

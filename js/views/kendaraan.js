@@ -21,7 +21,7 @@ function getEmployeeKtp(emp) {
 }
 
 export async function mount(container, { session }) {
- const isHrd = ["HRD", "SUPERADMIN", "GA"].includes((session.role || "").toUpperCase());
+ const isHrd = ["HRD", "HRGA", "SUPERADMIN", "GA"].includes((session.role || "").toUpperCase());
  const canEdit = await canEditModuleData(session);
  
  const alertWrap = container.querySelector("#kend-alert-wrap");

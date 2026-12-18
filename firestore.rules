@@ -7,15 +7,15 @@ service cloud.firestore {
         && request.auth.token.get('password_change_required', false) == false;
     }
     function role() { return signedIn() ? request.auth.token.get('role', 'STAFF') : 'ANONYMOUS'; }
-    function isHrd() { return role() in ['HRD', 'SUPERADMIN']; }
-    function isManagement() { return role() in ['HRD', 'SUPERADMIN', 'GM', 'DIREKTUR', 'MANAGER', 'BRANCH MANAGER', 'SPV', 'ATASAN']; }
+    function isHrd() { return role() in ['HRD', 'HRGA', 'SUPERADMIN']; }
+    function isManagement() { return role() in ['HRD', 'HRGA', 'SUPERADMIN', 'GM', 'DIREKTUR', 'MANAGER', 'BRANCH MANAGER', 'SPV', 'ATASAN']; }
     // Pengelola kunjungan lapangan: termasuk HRGA & Koordinator Sales yang
     // mungkin tidak masuk daftar isManagement() umum.
     function isFieldVisitManager() { return role() in ['HRD', 'HRGA', 'SUPERADMIN', 'GM', 'DIREKTUR', 'MANAGER', 'BRANCH MANAGER', 'SPV', 'KOORDINATOR', 'ATASAN']; }
-    function isFinance() { return role() in ['HRD', 'SUPERADMIN', 'GM', 'FINANCE']; }
+    function isFinance() { return role() in ['HRD', 'HRGA', 'SUPERADMIN', 'GM', 'FINANCE']; }
     // Role pusat yang boleh MELIHAT lintas cabang. Dipakai untuk memberi akses
     // baca ke GM/DIREKTUR (read-only) pada data yang pengelolaannya di HRD.
-    function isCentralManagement() { return role() in ['HRD', 'SUPERADMIN', 'GM', 'DIREKTUR']; }
+    function isCentralManagement() { return role() in ['HRD', 'HRGA', 'SUPERADMIN', 'GM', 'DIREKTUR']; }
     function username() { return signedIn() ? request.auth.token.get('username', '') : ''; }
     function nik() { return signedIn() ? request.auth.token.get('nik', '') : ''; }
     function branch() { return signedIn() ? request.auth.token.get('branch', '') : ''; }
@@ -117,15 +117,15 @@ service cloud.firestore {
     }
     match /master_kontrak/{id} {
       allow read: if signedIn() && (isManagement() || owns(resource.data));
-      allow write: if role() in ['HRD', 'SUPERADMIN', 'DIREKTUR'];
+      allow write: if role() in ['HRD', 'HRGA', 'SUPERADMIN', 'DIREKTUR'];
     }
     match /master_kendaraan/{id} {
       allow read: if signedIn();
-      allow write: if role() in ['HRD', 'SUPERADMIN', 'GA'];
+      allow write: if role() in ['HRD', 'HRGA', 'SUPERADMIN', 'GA'];
     }
     match /master_inventory/{id} {
       allow read: if signedIn();
-      allow write: if role() in ['HRD', 'SUPERADMIN', 'GA'];
+      allow write: if role() in ['HRD', 'HRGA', 'SUPERADMIN', 'GA'];
     }
 
     match /data_pengajuan/{id} {
@@ -210,7 +210,7 @@ service cloud.firestore {
     }
     match /evaluasi_kontrak/{id} {
       allow read: if isManagement();
-      allow write: if role() in ['HRD', 'SUPERADMIN', 'DIREKTUR'];
+      allow write: if role() in ['HRD', 'HRGA', 'SUPERADMIN', 'DIREKTUR'];
     }
     match /log_offboarding/{id} {
       allow read: if isCentralManagement();
@@ -624,6 +624,15 @@ service cloud.firestore {
     match /field_visit_reminder_logs/{id} {
       allow read: if signedIn() && isHrd();
       allow write: if false;
+    }
+
+    // To-do list pribadi pada popup morning brief (HRGA): hanya pemilik uid.
+    match /morning_brief_todos/{id} {
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
+      allow read, delete: if signedIn() && resource.data.uid == request.auth.uid;
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == request.auth.uid;
     }
 
     match /audit_logs/{id} { allow read, write: if false; }

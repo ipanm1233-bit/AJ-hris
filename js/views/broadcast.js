@@ -173,7 +173,7 @@ export async function mount(container, { session }) {
  allRows.sort((a, b) => new Date(b.tanggal) - new Date(a.tanggal));
  
  const userRole = (session?.role || "").toUpperCase();
- const isHrd = ["HRD", "SUPERADMIN", "ADMIN", "ADMINISTRATOR", "DIREKTUR", "GM", "FINANCE"].includes(userRole);
+ const isHrd = ["HRD", "HRGA", "SUPERADMIN", "ADMIN", "ADMINISTRATOR", "DIREKTUR", "GM", "FINANCE"].includes(userRole);
 
  const isRecipient = (r) => {
  if (isHrd) return true;

@@ -4,7 +4,7 @@ import { authFetch } from "../api-client.js";
 import { icon, emptyState } from "../components.js";
 import { isReservedPublicSlug, pickAvailableSlug, publicFormUrlFor, publicShortLink } from "../form-link.mjs";
 
-const ROLE_OPTIONS = ["HRD", "GM", "FINANCE", "SPV", "ATASAN", "SALES", "MANAGER", "BRANCH MANAGER"];
+const ROLE_OPTIONS = ["HRD", "HRGA", "GM", "FINANCE", "SPV", "ATASAN", "SALES", "MANAGER", "BRANCH MANAGER"];
 let allForms = [];
 let allEmployees = [];
 let editingId = null;

@@ -5,6 +5,9 @@ import {
   MORNING_BRIEF_ROLES,
   CONTRACT_DUE_WINDOW_DAYS,
   VEHICLE_DUE_WINDOW_DAYS,
+  VEHICLE_SERVICE_DUE_WINDOW_DAYS,
+  TODO_REMINDER_LEAD_MINUTES,
+  TODO_REMINDER_STORAGE_PREFIX,
   POSITIVE_AFFIRMATIONS,
   normalizeMorningBriefRole,
   isMorningBriefRole,
@@ -19,6 +22,17 @@ import {
   buildVehicleRenewals,
   getDailyPositiveAffirmation,
   buildMorningBriefData,
+  normalizeTodoTime,
+  combineWibDateTime,
+  normalizeTodoRecord,
+  validateTodoInput,
+  sortTodos,
+  isTodoOverdue,
+  todoReminderStorageKey,
+  hasTodoReminderBeenSent,
+  markTodoReminderSent,
+  buildTodoReminderCandidates,
+  buildTodoReminderNotification,
 } from "../js/dashboard-morning-brief.mjs";
 
 function createMemoryStorage(initial = {}) {
@@ -44,11 +58,12 @@ test("morning brief hanya untuk role HRD dan HRGA", () => {
   assert.equal(normalizeMorningBriefRole(" hrd "), "HRD");
 });
 
-test("popup HRD dan HRGA memuat seluruh bagian ringkasan pagi", () => {
-  const allSections = ["leave", "celebrations", "contracts", "vehicles", "affirmation"];
-  assert.deepEqual(getMorningBriefSections("HRD"), allSections);
-  assert.deepEqual(getMorningBriefSections("hrd"), allSections);
+test("popup HRD hanya memuat cuti & momen spesial, sedangkan HRGA memuat semua bagian", () => {
+  const allSections = ["leave", "celebrations", "contracts", "vehicles", "affirmation", "todos"];
+  assert.deepEqual(getMorningBriefSections("HRD"), ["leave", "celebrations"]);
+  assert.deepEqual(getMorningBriefSections("hrd"), ["leave", "celebrations"]);
   assert.deepEqual(getMorningBriefSections("HRGA"), allSections);
+  assert.deepEqual(getMorningBriefSections("hrga"), allSections);
   assert.deepEqual(getMorningBriefSections("SUPERADMIN"), []);
   assert.deepEqual(getMorningBriefSections(undefined), []);
 });
@@ -143,25 +158,31 @@ test("kontrak jatuh tempo memuat karyawan aktif non-permanen dalam 60 hari terma
   assert.equal(buildContractsDue(employees, "2026-12-18", { days: 7 }).length, 3);
 });
 
-test("perpanjangan kendaraan hanya memuat KIR dan STNK tahunan dalam 30 hari termasuk terlambat", () => {
+test("jatuh tempo kendaraan memuat STNK, pajak 5 tahun, KIR (30 hari) dan service (14 hari)", () => {
   assert.equal(VEHICLE_DUE_WINDOW_DAYS, 30);
+  assert.equal(VEHICLE_SERVICE_DUE_WINDOW_DAYS, 14);
   const vehicles = [
     { no_polisi: "B 1234 ABC", merk: "Toyota", tipe: "Avanza", tgl_kir: "2026-12-20", tgl_stnk_tahunan: "2027-01-17" },
     { no_polisi: "B 5678 DEF", merk: "Mitsubishi", tipe: "L300", tgl_kir: "2026-12-10", tgl_pajak_5thn: "2026-12-19", tgl_service_berikutnya: "2026-12-18" },
-    { no_polisi: "B 9999 ZZZ", merk: "Isuzu", tipe: "Elf", tgl_stnk_tahunan: "2027-01-18", tgl_kir: "" },
+    { no_polisi: "B 9999 ZZZ", merk: "Isuzu", tipe: "Elf", tgl_stnk_tahunan: "2027-01-18", tgl_kir: "", tgl_service_berikutnya: "2027-01-02" },
     { plat_nomor: "B 7777 XYZ", merk: "Daihatsu", tipe: "Granmax", tanggal_stnk: "2026-12-18" },
   ];
 
   const rows = buildVehicleRenewals(vehicles, "2026-12-18");
   assert.deepEqual(rows.map(row => `${row.plate}|${row.type}`), [
     "B 5678 DEF|KIR",
+    "B 5678 DEF|Jadwal Rutin Service",
+    "B 5678 DEF|Pajak 5 Tahunan",
     "B 1234 ABC|KIR",
     "B 1234 ABC|STNK Tahunan",
   ]);
-  assert.deepEqual(rows.map(row => row.daysLeft), [-8, 2, 30]);
-  assert.equal(rows[1].name, "Toyota Avanza");
-  assert.equal(rows[1].dueDate, "2026-12-20");
-  assert.equal(buildVehicleRenewals(vehicles, "2026-12-18", { days: 2 }).length, 2);
+  assert.deepEqual(rows.map(row => row.daysLeft), [-8, 0, 1, 2, 30]);
+  assert.equal(rows[3].name, "Toyota Avanza");
+  assert.equal(rows[3].dueDate, "2026-12-20");
+  assert.equal(buildVehicleRenewals(vehicles, "2026-12-18", { days: 2 }).length, 4);
+  // Service memakai ambang 14 hari: kendaraan dengan service 15 hari lagi tidak masuk.
+  const service15 = buildVehicleRenewals([{ no_polisi: "B 1", tgl_service_berikutnya: "2027-01-02" }], "2026-12-18");
+  assert.equal(service15.length, 0);
 });
 
 test("afirmasi positif harian konsisten dan berganti setiap tanggal", () => {
@@ -180,7 +201,7 @@ test("afirmasi positif harian konsisten dan berganti setiap tanggal", () => {
   assert.equal(getDailyPositiveAffirmation(""), POSITIVE_AFFIRMATIONS[0]);
 });
 
-test("buildMorningBriefData role HRD juga memuat kontrak, kendaraan, dan afirmasi", () => {
+test("buildMorningBriefData: HRD hanya cuti & celebrations, HRGA memuat semuanya", () => {
   const employees = [
     { nama_karyawan: "Andi", tgl_lahir: "1990-12-18", tgl_join: "2020-12-18", status_karyawan: "PKWT", kontrak_habis: "2026-12-25", aktif_tdk_aktif: "AKTIF" },
   ];
@@ -192,21 +213,27 @@ test("buildMorningBriefData role HRD juga memuat kontrak, kendaraan, dan afirmas
     { no_polisi: "E 8599 BF", merk: "Mitsubishi", tipe: "L300", tgl_stnk_tahunan: "2026-10-14" },
     { no_polisi: "E 8267 AS", merk: "Isuzu", tipe: "Elf", tgl_stnk_tahunan: "2026-12-23" },
   ];
+  const todos = [
+    { id: "t1", title: "Kirim laporan", due_at: "2026-12-18T03:00:00.000Z", done: false },
+  ];
 
-  const hrd = buildMorningBriefData({ role: "hrd", dateKey: "2026-12-18", employees, leaves, vehicles });
+  const hrd = buildMorningBriefData({ role: "hrd", dateKey: "2026-12-18", employees, leaves, vehicles, todos });
   assert.equal(hrd.leaveToday.length, 1);
   assert.equal(hrd.birthdays.length, 1);
   assert.equal(hrd.anniversaries.length, 1);
-  assert.equal(hrd.contractsDue.length, 1);
-  assert.equal(hrd.contractsDue[0].name, "Andi");
-  assert.equal(hrd.vehicleRenewals.length, 3);
-  assert.ok(hrd.affirmation.length > 0);
+  assert.deepEqual(hrd.sections, ["leave", "celebrations"]);
+  assert.equal(hrd.contractsDue.length, 0);
+  assert.equal(hrd.vehicleRenewals.length, 0);
+  assert.equal(hrd.affirmation, "");
+  assert.equal(hrd.todos.length, 0);
 
-  const hrga = buildMorningBriefData({ role: "HRGA", dateKey: "2026-12-18", employees, leaves, vehicles });
+  const hrga = buildMorningBriefData({ role: "HRGA", dateKey: "2026-12-18", employees, leaves, vehicles, todos });
   assert.equal(hrga.leaveToday.length, 1);
   assert.equal(hrga.contractsDue.length, 1);
   assert.equal(hrga.vehicleRenewals.length, 3);
   assert.ok(hrga.affirmation.length > 0);
+  assert.equal(hrga.todos.length, 1);
+  assert.equal(hrga.todos[0].title, "Kirim laporan");
 });
 
 test("penutupan popup tersimpan per pengguna dan per tanggal WIB", () => {
@@ -256,4 +283,89 @@ test("dashboard memasang popup morning brief yang hanya ditutup tombol Sudah", (
   assert.equal(markCalls.length, 1);
   assert.match(js, /isMorningBriefRole\(session\?\.role\)/);
   assert.match(js, /isMorningBriefDismissed\(session, dateKey\)/);
+});
+
+test("validasi input to-do: judul wajib, tanggal & jam valid, deadline harus di masa depan", () => {
+  const now = new Date("2026-12-18T02:00:00.000Z"); // 09:00 WIB
+  assert.equal(normalizeTodoTime("9:5"), "");
+  assert.equal(normalizeTodoTime("09:05"), "09:05");
+  assert.equal(normalizeTodoTime("23:59:59"), "23:59");
+  assert.equal(combineWibDateTime("2026-12-18", "09:00"), "2026-12-18T02:00:00.000Z");
+  assert.equal(combineWibDateTime("2026-12-18", "25:00"), "");
+
+  const ok = validateTodoInput({ title: "  Kirim   laporan ", date: "2026-12-18", time: "10:00", now });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.value.title, "Kirim laporan");
+  assert.equal(ok.value.dueDate, "2026-12-18");
+  assert.equal(ok.value.dueTime, "10:00");
+  assert.equal(ok.value.dueAt, "2026-12-18T03:00:00.000Z");
+
+  assert.equal(validateTodoInput({ title: "   ", date: "2026-12-18", time: "10:00", now }).ok, false);
+  assert.equal(validateTodoInput({ title: "x".repeat(161), date: "2026-12-18", time: "10:00", now }).ok, false);
+  assert.equal(validateTodoInput({ title: "A", date: "2026-13-40", time: "10:00", now }).ok, false);
+  assert.equal(validateTodoInput({ title: "A", date: "2026-12-18", time: "99:00", now }).ok, false);
+  assert.equal(validateTodoInput({ title: "A", date: "2026-12-18", time: "09:00", now }).ok, false);
+  assert.equal(validateTodoInput({ title: "A", date: "2026-12-17", time: "10:00", now }).ok, false);
+});
+
+test("sort to-do: aktif urut deadline terdekat, selesai di bawah; overdue terdeteksi", () => {
+  const now = new Date("2026-12-18T02:30:00.000Z");
+  const rows = sortTodos([
+    { id: "done", title: "Selesai", due_at: "2026-12-18T01:00:00.000Z", done: true },
+    { id: "later", title: "Nanti", due_at: "2026-12-19T01:00:00.000Z", done: false },
+    { id: "overdue", title: "Terlambat", due_at: "2026-12-18T01:00:00.000Z", done: false },
+  ]);
+  assert.deepEqual(rows.map(row => row.id), ["overdue", "later", "done"]);
+  assert.equal(isTodoOverdue(rows[0], now), true);
+  assert.equal(isTodoOverdue(rows[1], now), false);
+  assert.equal(isTodoOverdue(rows[2], now), false);
+
+  const normalized = normalizeTodoRecord({ id: "x", judul: " Dari due_date ", due_date: "2026-12-18", due_time: "10:30" });
+  assert.equal(normalized.title, "Dari due_date");
+  assert.equal(normalized.dueAt, "2026-12-18T03:30:00.000Z");
+});
+
+test("pengingat to-do hanya muncul dalam 30 menit sebelum deadline / terlewat dan terdedupe", () => {
+  assert.equal(TODO_REMINDER_LEAD_MINUTES, 30);
+  const storage = createMemoryStorage();
+  const session = { uid: "u-1", role: "HRGA" };
+  assert.equal(todoReminderStorageKey(session), `${TODO_REMINDER_STORAGE_PREFIX}u-1`);
+
+  const now = new Date("2026-12-18T02:35:00.000Z"); // 09:35 WIB
+  const todos = [
+    { id: "due-soon", title: "Deadline dekat", due_at: "2026-12-18T03:00:00.000Z", done: false }, // 25 menit lagi
+    { id: "later", title: "Masih lama", due_at: "2026-12-18T05:00:00.000Z", done: false },
+    { id: "overdue", title: "Sudah lewat", due_at: "2026-12-18T02:00:00.000Z", done: false },
+    { id: "done", title: "Selesai", due_at: "2026-12-18T02:45:00.000Z", done: true },
+  ];
+
+  const candidates = buildTodoReminderCandidates(todos, now, { session, storage });
+  assert.deepEqual(candidates.map(item => item.id), ["overdue", "due-soon"]);
+  assert.equal(candidates[0].overdue, true);
+  assert.equal(candidates[1].minutesUntilDue, 25);
+
+  const notif = buildTodoReminderNotification(candidates[1].todo, now);
+  assert.equal(notif.title, "Pengingat To-Do");
+  assert.match(notif.body, /25 menit/);
+  assert.match(notif.body, /Deadline dekat/);
+
+  assert.equal(hasTodoReminderBeenSent(todos[0], session, storage), false);
+  assert.equal(markTodoReminderSent(todos[0], session, storage), true);
+  assert.equal(markTodoReminderSent(todos[2], session, storage), true);
+  assert.equal(hasTodoReminderBeenSent(todos[0], session, storage), true);
+  const remaining = buildTodoReminderCandidates(todos, now, { session, storage });
+  assert.deepEqual(remaining, []);
+
+  // Deadline berubah -> dianggap pengingat baru.
+  const rescheduled = { ...todos[0], due_at: "2026-12-18T03:10:00.000Z" };
+  assert.equal(hasTodoReminderBeenSent(rescheduled, session, storage), false);
+
+  // Storage rusak tidak melempar error.
+  const brokenStorage = {
+    getItem() { throw new Error("blocked"); },
+    setItem() { throw new Error("blocked"); },
+  };
+  assert.equal(hasTodoReminderBeenSent(todos[0], session, brokenStorage), false);
+  assert.equal(markTodoReminderSent(todos[0], session, brokenStorage), false);
+  assert.equal(buildTodoReminderCandidates(todos, now, { session, storage: brokenStorage }).length, 2);
 });

@@ -16,7 +16,7 @@ export async function mount(container, { session }) {
   const btnReset = container.querySelector("#btn-reset-tahunan");
 
   const userRole = (session?.role || "").toUpperCase();
-  const isHrdRole = ["HRD", "SUPERADMIN", "ADMIN"].includes(userRole);
+  const isHrdRole = ["HRD", "HRGA", "SUPERADMIN", "ADMIN"].includes(userRole);
 
   if (!isHrdRole) {
     if (btnImport) btnImport.style.display = "none";

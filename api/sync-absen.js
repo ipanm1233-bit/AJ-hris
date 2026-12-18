@@ -169,7 +169,7 @@ function validateDeviceInput(body) {
 }
 
 async function handleAdminDeviceAction(req, res, body) {
-  const context = await requireFirebaseAuth(req, res, { roles: ['HRD', 'SUPERADMIN'] });
+  const context = await requireFirebaseAuth(req, res, { roles: ['HRD', 'HRGA', 'SUPERADMIN'] });
   if (!context) return true;
   if (!enforceRateLimit(req, res, { namespace: 'fingerprint-admin', key: context.user.uid, limit: 60, windowMs: 60 * 60_000 })) return true;
   const devices = context.db.collection('fingerprint_devices');

@@ -46,7 +46,7 @@ export const DEFAULT_EMPLOYEE_MENU_IDS = [
 
 // Peran manajemen yang berhak membuka laporan pencapaian & catatan karyawan.
 export const DASHBOARD_KARYAWAN_ROLES = Object.freeze([
- "HRD", "SUPERADMIN", "GM", "DIREKTUR", "DIRECTOR", "MANAGER", "SPV", "ATASAN",
+ "HRD", "HRGA", "SUPERADMIN", "GM", "DIREKTUR", "DIRECTOR", "MANAGER", "SPV", "ATASAN",
  "BRANCH MANAGER", "BRANCH_MANAGER", "BRANCHMANAGER", "KEPALA CABANG",
  "KEPALA_CABANG", "KACAB"
 ]);
@@ -55,13 +55,13 @@ export const DASHBOARD_KARYAWAN_ROLES = Object.freeze([
 export const MENU_CONFIG = [
  // KATEGORI: MENU UTAMA
  { id: "dashboard", label: "Dashboard", icon: "home", kategori: "Menu Utama", roles: ["ALL"] },
- { id: "kalender-hr", label: "Kalender", icon: "calendar", kategori: "Menu Utama", roles: ["HRD", "SUPERADMIN"] },
+ { id: "kalender-hr", label: "Kalender", icon: "calendar", kategori: "Menu Utama", roles: ["HRD", "HRGA", "SUPERADMIN"] },
  { id: "pengajuan", label: "Pengajuan", icon: "doc-plus", kategori: "Menu Utama", roles: ["ALL"] },
  { id: "riwayat", label: "Riwayat", icon: "clock", kategori: "Menu Utama", roles: ["ALL"] },
 
  // KATEGORI: PERSETUJUAN
- { id: "approval", label: "Persetujuan", icon: "alert", kategori: "Persetujuan", roles: ["HRD", "FINANCE", "SUPERADMIN", "ATASAN"] },
- { id: "broadcast", label: "Memo & Berita", icon: "book", kategori: "Persetujuan", roles: ["HRD", "SUPERADMIN"] },
+ { id: "approval", label: "Persetujuan", icon: "alert", kategori: "Persetujuan", roles: ["HRD", "HRGA", "FINANCE", "SUPERADMIN", "ATASAN"] },
+ { id: "broadcast", label: "Memo & Berita", icon: "book", kategori: "Persetujuan", roles: ["HRD", "HRGA", "SUPERADMIN"] },
 
  // KATEGORI: KEHADIRAN
  { id: "absensi", label: "Absensi", icon: "clock", kategori: "Kehadiran", roles: ["ALL"], subMenus: [
@@ -69,14 +69,14 @@ export const MENU_CONFIG = [
   { id: "proses_tarif", label: "Proses & Tarif Laporan" }
  ] },
  { id: "pengajuan-cuti", label: "Pengajuan Cuti", icon: "calendar", kategori: "Kehadiran", roles: ["ALL"] },
- { id: "cuti", label: "Kelola Cuti", icon: "calendar", kategori: "Kehadiran", roles: ["HRD", "SUPERADMIN"] },
+ { id: "cuti", label: "Kelola Cuti", icon: "calendar", kategori: "Kehadiran", roles: ["HRD", "HRGA", "SUPERADMIN"] },
  { id: "izin", label: "Izin", icon: "doc-plus", kategori: "Kehadiran", roles: ["ALL"], subMenus: [
   { id: "lihat_semua", label: "Lihat Semua Izin" }
  ] },
 
  // KATEGORI: KARYAWAN & KINERJA
- { id: "siklus-karyawan", label: "Karyawan", icon: "refresh", kategori: "Karyawan & Kinerja", roles: ["HRD", "SUPERADMIN"] },
- { id: "rekrutmen", label: "Rekrutmen", icon: "user-plus", kategori: "Karyawan & Kinerja", roles: ["HRD", "SUPERADMIN", "GM", "MANAGER"], subMenus: [
+ { id: "siklus-karyawan", label: "Karyawan", icon: "refresh", kategori: "Karyawan & Kinerja", roles: ["HRD", "HRGA", "SUPERADMIN"] },
+ { id: "rekrutmen", label: "Rekrutmen", icon: "user-plus", kategori: "Karyawan & Kinerja", roles: ["HRD", "HRGA", "SUPERADMIN", "GM", "MANAGER"], subMenus: [
   { id: "dashboard", label: "Dashboard ATS" },
   { id: "lowongan", label: "Lowongan" },
   { id: "kandidat", label: "Kandidat" },
@@ -116,16 +116,16 @@ export const MENU_CONFIG = [
   { id: "execution", label: "Pelaksanaan" },
   { id: "report", label: "Laporan Manajemen" }
  ] },
- { id: "konseling-coaching", label: "Konseling & Coaching", icon: "user-plus", kategori: "Karyawan & Kinerja", roles: ["HRD", "SUPERADMIN", "MANAGER", "SPV"], subMenus: [
+ { id: "konseling-coaching", label: "Konseling & Coaching", icon: "user-plus", kategori: "Karyawan & Kinerja", roles: ["HRD", "HRGA", "SUPERADMIN", "MANAGER", "SPV"], subMenus: [
     { id: "dashboard", label: "Dashboard Kasus" },
     { id: "case_management", label: "Manajemen Kasus" },
     { id: "action_plan", label: "Action Plan" },
     { id: "follow_up", label: "Jadwal Follow-up" },
     { id: "reports", label: "Laporan & Rekap" }
   ] },
-  { id: "pemanggilan", label: "Disiplin & SP", icon: "alert", kategori: "Karyawan & Kinerja", roles: ["HRD", "SUPERADMIN"] },
-  { id: "peraturan-perusahaan", label: "Peraturan Perusahaan", icon: "scale", kategori: "Karyawan & Kinerja", roles: ["HRD", "SUPERADMIN", "GM", "DIREKTUR", "DIRECTOR", "MANAGER", "SPV", "BRANCH MANAGER", "BRANCH_MANAGER", "BRANCHMANAGER", "KEPALA CABANG", "KEPALA_CABANG", "KACAB"] },
- { id: "dokumen", label: "Dokumen", icon: "doc-plus", kategori: "Karyawan & Kinerja", roles: ["HRD", "SUPERADMIN"] },
+  { id: "pemanggilan", label: "Disiplin & SP", icon: "alert", kategori: "Karyawan & Kinerja", roles: ["HRD", "HRGA", "SUPERADMIN"] },
+  { id: "peraturan-perusahaan", label: "Peraturan Perusahaan", icon: "scale", kategori: "Karyawan & Kinerja", roles: ["HRD", "HRGA", "SUPERADMIN", "GM", "DIREKTUR", "DIRECTOR", "MANAGER", "SPV", "BRANCH MANAGER", "BRANCH_MANAGER", "BRANCHMANAGER", "KEPALA CABANG", "KEPALA_CABANG", "KACAB"] },
+ { id: "dokumen", label: "Dokumen", icon: "doc-plus", kategori: "Karyawan & Kinerja", roles: ["HRD", "HRGA", "SUPERADMIN"] },
 
  // KATEGORI: KEUANGAN
  { id: "reimbursement", label: "Reimbursement", icon: "wallet", kategori: "Keuangan", roles: ["ALL"], subMenus: [
@@ -138,7 +138,7 @@ export const MENU_CONFIG = [
  { id: "klaim-bensin", label: "Klaim Bensin", icon: "wallet", kategori: "Keuangan", roles: ["ALL"], subMenus: [
   { id: "admin_cabang", label: "Admin Cabang" }
  ] },
- { id: "lembur-kasbon", label: "Lembur", icon: "clock", kategori: "Keuangan", roles: ["HRD", "SUPERADMIN", "GM", "FINANCE", "SPV", "MANAGER", "WAREHOUSE", "BACK OFFICE", "BACKOFFICE", "STAFF", "KARYAWAN", "DRIVER"], subMenus: [
+ { id: "lembur-kasbon", label: "Lembur", icon: "clock", kategori: "Keuangan", roles: ["HRD", "HRGA", "SUPERADMIN", "GM", "FINANCE", "SPV", "MANAGER", "WAREHOUSE", "BACK OFFICE", "BACKOFFICE", "STAFF", "KARYAWAN", "DRIVER"], subMenus: [
   { id: "dashboard", label: "Dashboard" },
   { id: "perintah", label: "Perintah Lembur" },
   { id: "usulan_saya", label: "Usulan Saya" },
@@ -148,14 +148,14 @@ export const MENU_CONFIG = [
   { id: "laporan", label: "Laporan" },
   { id: "pengaturan", label: "Pengaturan" }
  ] },
- { id: "uang-makan", label: "Uang Makan", icon: "utensils", kategori: "Keuangan", roles: ["HRD", "FINANCE", "SUPERADMIN"] },
+ { id: "uang-makan", label: "Uang Makan", icon: "utensils", kategori: "Keuangan", roles: ["HRD", "HRGA", "FINANCE", "SUPERADMIN"] },
 
  // KATEGORI: OPERASIONAL
- { id: "inventory", label: "Inventaris", icon: "box", kategori: "Operasional", roles: ["HRD", "GA", "SUPERADMIN"] },
- { id: "kendaraan", label: "Kendaraan", icon: "truck", kategori: "Operasional", roles: ["HRD", "GA", "SUPERADMIN"] },
- { id: "sop", label: "SOP", icon: "book", kategori: "Operasional", roles: ["HRD", "SUPERADMIN", "MANAGER", "SPV"] },
+ { id: "inventory", label: "Inventaris", icon: "box", kategori: "Operasional", roles: ["HRD", "HRGA", "GA", "SUPERADMIN"] },
+ { id: "kendaraan", label: "Kendaraan", icon: "truck", kategori: "Operasional", roles: ["HRD", "HRGA", "GA", "SUPERADMIN"] },
+ { id: "sop", label: "SOP", icon: "book", kategori: "Operasional", roles: ["HRD", "HRGA", "SUPERADMIN", "MANAGER", "SPV"] },
  { id: "sop-proyek", label: "Audit SOP", icon: "book", kategori: "Operasional", roles: ["ALL"] },
- { id: "gimmick", label: "Gimmick", icon: "gift", kategori: "Operasional", roles: ["HRD", "SUPERADMIN", "MANAGER", "SPV"] },
+ { id: "gimmick", label: "Gimmick", icon: "gift", kategori: "Operasional", roles: ["HRD", "HRGA", "SUPERADMIN", "MANAGER", "SPV"] },
  { id: "kunjungan-lapangan", label: "Kunjungan Lapangan", icon: "truck", route: "kunjungan-lapangan", kategori: "Operasional", roles: ["SPV", "KOORDINATOR", "SALES", "HRD", "HRGA", "SUPERADMIN", "MANAGER", "BRANCH MANAGER", "GM", "DIREKTUR", "DIRECTOR", "ATASAN"], subMenus: [
   { id: "ringkasan", label: "Ringkasan" },
   { id: "pengajuan", label: "Pengajuan" },
@@ -176,13 +176,13 @@ export const MENU_CONFIG = [
  { id: "sales-track", label: "Tracking", icon: "layers", kategori: "Sales", roles: ["ALL"] },
 
  // KATEGORI: PENGATURAN
- { id: "manajemen-data", label: "Data Master", icon: "database", kategori: "Pengaturan", roles: ["HRD", "SUPERADMIN"] },
- { id: "pengaturan", label: "Hak Akses", icon: "user-plus", kategori: "Pengaturan", roles: ["HRD", "SUPERADMIN"] },
- { id: "konfigurasi", label: "Konfigurasi", icon: "layers", kategori: "Pengaturan", roles: ["HRD", "SUPERADMIN"] },
- { id: "form-builder", label: "Form Builder", icon: "doc-plus", kategori: "Pengaturan", roles: ["HRD", "SUPERADMIN"] }
+ { id: "manajemen-data", label: "Data Master", icon: "database", kategori: "Pengaturan", roles: ["HRD", "HRGA", "SUPERADMIN"] },
+ { id: "pengaturan", label: "Hak Akses", icon: "user-plus", kategori: "Pengaturan", roles: ["HRD", "HRGA", "SUPERADMIN"] },
+ { id: "konfigurasi", label: "Konfigurasi", icon: "layers", kategori: "Pengaturan", roles: ["HRD", "HRGA", "SUPERADMIN"] },
+ { id: "form-builder", label: "Form Builder", icon: "doc-plus", kategori: "Pengaturan", roles: ["HRD", "HRGA", "SUPERADMIN"] }
 ];
 
-const MANAJEMEN_ROLES = ["SPV", "HRD", "GM", "FINANCE", "MANAGER", "BRANCH MANAGER"];
+const MANAJEMEN_ROLES = ["SPV", "HRD", "HRGA", "GM", "FINANCE", "MANAGER", "BRANCH MANAGER"];
 
 /**
  * Menu yang TIDAK ditampilkan untuk role GM secara default.
@@ -872,7 +872,7 @@ export async function isAtasan(namaUser) {
  * Roles yang punya akses PENUH (lihat semua + tambah/edit/hapus) di modul
  * Manajemen Cuti & Manajemen Kontrak.
  */
-export const FULL_ACCESS_ROLES = ["HRD", "SUPERADMIN", "DIREKTUR"];
+export const FULL_ACCESS_ROLES = ["HRD", "HRGA", "SUPERADMIN", "DIREKTUR"];
 /**
  * Roles "Atasan" yang HANYA boleh melihat (read-only), dan HANYA untuk
  * karyawan yang menjadi bawahan langsung mereka (field `atasan` di
@@ -888,7 +888,7 @@ export const ATASAN_VIEW_ROLES = ["MANAGER", "SPV", "KOORDINATOR", "BRANCH MANAG
  * Role di luar daftar ini yang berjabatan Branch Manager/Kepala Cabang
  * hanya boleh melihat & mengelola data karyawan cabangnya sendiri.
  */
-export const CENTRAL_BRANCH_ROLES = ["HRD", "SUPERADMIN", "DIREKTUR", "GM", "FINANCE"];
+export const CENTRAL_BRANCH_ROLES = ["HRD", "HRGA", "SUPERADMIN", "DIREKTUR", "GM", "FINANCE"];
 
 /** Apakah user adalah Branch Manager / Kepala Cabang (berdasar role atau jabatan/posisi). */
 export function isBranchManager(session) {
@@ -965,7 +965,7 @@ export async function computeVisibleMenus(session) {
   let list = MENU_CONFIG.filter(m => allowed.includes(m.id));
   // Modul baru "Audit SOP" terbuka untuk seluruh karyawan. Pastikan admin
   // (HRD/SUPERADMIN) selalu melihatnya walau punya whitelist menu lama.
-  if ((role === "HRD" || role === "SUPERADMIN") && !list.some(m => m.id === "sop-proyek")) {
+  if ((role === "HRD" || role === "HRGA" || role === "SUPERADMIN") && !list.some(m => m.id === "sop-proyek")) {
    const sopProjectMenu = MENU_CONFIG.find(m => m.id === "sop-proyek");
    if (sopProjectMenu) list.push(sopProjectMenu);
   }
@@ -1001,7 +1001,7 @@ export async function computeVisibleMenus(session) {
   }
 
   const isAtasanRole = await isAtasan(session.nama);
- const isManagementOrHrd = ["HRD", "SUPERADMIN", "DIREKTUR", "MANAGER", "SPV", "KOORDINATOR", "GM", "FINANCE", "GA", "BRANCH MANAGER"].includes(role) || isAtasanRole;
+ const isManagementOrHrd = ["HRD", "HRGA", "SUPERADMIN", "DIREKTUR", "MANAGER", "SPV", "KOORDINATOR", "GM", "FINANCE", "GA", "BRANCH MANAGER"].includes(role) || isAtasanRole;
 
  // Sesuai instruksi: Menu Default Standar Karyawan hanya berisi:
  // 1. Dashboard, 2. Pengajuan, 3. Absensi, 4. Pengajuan Cuti, 5. Izin, 6. Review Kinerja
@@ -1023,7 +1023,7 @@ export async function computeVisibleMenus(session) {
  });
 }
 
-const _MANAGEMENT_ROLES = ["HRD", "SUPERADMIN", "DIREKTUR", "MANAGER", "SPV", "KOORDINATOR", "GM", "FINANCE", "GA", "BRANCH MANAGER"];
+const _MANAGEMENT_ROLES = ["HRD", "HRGA", "SUPERADMIN", "DIREKTUR", "MANAGER", "SPV", "KOORDINATOR", "GM", "FINANCE", "GA", "BRANCH MANAGER"];
 
 function _permOverrideSearchKeys(session) {
  if (!session) return [];
@@ -1210,7 +1210,7 @@ export function canDeleteModuleData(session) {
  ) {
   return false;
  }
- return ["SUPERADMIN", "HRD", "DIREKTUR", "DIRECTOR"].includes(role);
+ return ["SUPERADMIN", "HRD", "HRGA", "DIREKTUR", "DIRECTOR"].includes(role);
 }
 
 export async function canAccessRoute(routeId, session) {
@@ -1296,7 +1296,7 @@ export async function canAccessForm(formConfig, session) {
  if (allowedUsers.includes("ALL")) return true;
  if (allowedUsers.some(u => u.trim().toUpperCase() === session.nama.toUpperCase())) return true;
  if (allowedRules.includes(session.role.toUpperCase())) return true;
- if (session.role.toUpperCase() === "HRD") return true; // HRD selalu bisa lihat semua form
+ if (["HRD", "HRGA"].includes(session.role.toUpperCase())) return true; // HRD selalu bisa lihat semua form
  return false;
 }
 
@@ -2531,6 +2531,7 @@ ROLE_PERMISSIONS_PRESETS["KEPALA CABANG"] = ROLE_PERMISSIONS_PRESETS["BRANCH MAN
 ROLE_PERMISSIONS_PRESETS.KEPALA_CABANG = ROLE_PERMISSIONS_PRESETS["BRANCH MANAGER"];
 ROLE_PERMISSIONS_PRESETS.KACAB = ROLE_PERMISSIONS_PRESETS["BRANCH MANAGER"];
 ROLE_PERMISSIONS_PRESETS.DIREKTUR = ROLE_PERMISSIONS_PRESETS.GM;
+ROLE_PERMISSIONS_PRESETS.HRGA = ROLE_PERMISSIONS_PRESETS.HRD;
 
 /**
  * Cek apakah session memiliki hak permission tertentu

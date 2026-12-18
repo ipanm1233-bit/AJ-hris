@@ -20,7 +20,7 @@ const DEFAULT_OUTLETS = [
 
 export async function mount(container, { session }) {
   const userRole = (session?.role || "").toUpperCase();
-  const roleIsHrdOrAdmin = ["HRD", "SUPERADMIN", "ADMIN", "GM", "MANAGER", "SPV"].includes(userRole);
+  const roleIsHrdOrAdmin = ["HRD", "HRGA", "SUPERADMIN", "ADMIN", "GM", "MANAGER", "SPV"].includes(userRole);
   const isHrdOrAdmin = roleIsHrdOrAdmin || await hasSubMenuAccess("sales-outlet", "lihat_semua", session);
   const canEdit = await canEditModuleData(session);
 

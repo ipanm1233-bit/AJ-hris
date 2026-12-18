@@ -1961,7 +1961,7 @@ function downloadThisPdf() {
   }
 
   const importSession = getSession();
-  const canImportEmployees = ["HRD", "SUPERADMIN"].includes(String(importSession?.role || "").toUpperCase())
+  const canImportEmployees = ["HRD", "HRGA", "SUPERADMIN"].includes(String(importSession?.role || "").toUpperCase())
     && await canEditModuleData(importSession).catch(() => false);
 
   const crudRes = await renderCrudModule(panels.karyawan, {

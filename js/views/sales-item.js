@@ -239,7 +239,7 @@ export async function mount(container, { session }) {
  categoryFilter.addEventListener("change", renderList);
 
  const userRole = (session?.role || "").toUpperCase();
- const isHrdRole = ["HRD", "SUPERADMIN", "ADMIN"].includes(userRole);
+ const isHrdRole = ["HRD", "HRGA", "SUPERADMIN", "ADMIN"].includes(userRole);
  const btnImportExcel = container.querySelector("#btn-import-item-excel");
  if (btnImportExcel) {
  if (!isHrdRole) {

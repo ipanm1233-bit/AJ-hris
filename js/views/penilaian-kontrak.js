@@ -601,16 +601,16 @@ export async function mount(container, { session, params }) {
  const branchScope = resolveBranchScope(session);
  const isFullAccess = FULL_ACCESS_ROLES.includes(role);
  const isAtasanView = !isFullAccess && ATASAN_VIEW_ROLES.includes(role);
- const isHrdOrAdmin = ["HRD", "SUPERADMIN", "DIREKTUR", "GM"].includes(role);
+ const isHrdOrAdmin = ["HRD", "HRGA", "SUPERADMIN", "DIREKTUR", "GM"].includes(role);
  const isAtasan = isAtasanView || ["MANAGER", "SPV", "KOORDINATOR", "BRANCH MANAGER"].includes(role);
  const isRegularEmployee = !isHrdOrAdmin && !isAtasan;
- const canManageKontrak = ["HRD", "SUPERADMIN", "DIREKTUR"].includes(role) && await hasPermission("penilaian_kontrak.evaluasi.execute_renewal", session);
+ const canManageKontrak = ["HRD", "HRGA", "SUPERADMIN", "DIREKTUR"].includes(role) && await hasPermission("penilaian_kontrak.evaluasi.execute_renewal", session);
  const canEdit = await canEditModuleData(session);
  // Sub-menu: bisa diberikan HRD ke Atasan/karyawan tertentu tanpa naikkan
  // role mereka jadi HRD/SUPERADMIN penuh.
- const canStandarGrade = ["HRD", "SUPERADMIN"].includes(role) && await hasPermission("penilaian_kontrak.standar_grade.configure", session);
- const canTemplateSoal = ["HRD", "SUPERADMIN"].includes(role) && await hasPermission("penilaian_kontrak.template_soal.configure", session);
- const canDistribusiKpi360 = ["HRD", "SUPERADMIN", "GM", "DIREKTUR"].includes(role) && await hasPermission("penilaian_kontrak.distribusi_kpi360.create", session);
+ const canStandarGrade = ["HRD", "HRGA", "SUPERADMIN"].includes(role) && await hasPermission("penilaian_kontrak.standar_grade.configure", session);
+ const canTemplateSoal = ["HRD", "HRGA", "SUPERADMIN"].includes(role) && await hasPermission("penilaian_kontrak.template_soal.configure", session);
+ const canDistribusiKpi360 = ["HRD", "HRGA", "SUPERADMIN", "GM", "DIREKTUR"].includes(role) && await hasPermission("penilaian_kontrak.distribusi_kpi360.create", session);
  let bawahanNames = null;
 
  async function queryRows(colName, field, value) {
@@ -1139,7 +1139,7 @@ export async function mount(container, { session, params }) {
  <h2 class="text-xl font-bold text-slate-800">Kartu Kontrak Karyawan</h2>
  <p class="text-xs text-slate-500 mt-1">Ringkasan KPI dan masa kontrak; buka kartu untuk melihat bukti penilaian dan catatan kedisiplinan. <span class="font-semibold text-slate-600">Hanya karyawan aktif di Master Karyawan yang ditampilkan.</span></p>
  </div>
- ${["HRD", "SUPERADMIN"].includes(role) ? `
+ ${["HRD", "HRGA", "SUPERADMIN"].includes(role) ? `
  <div class="flex items-center gap-2">
   <button id="btn-manage-kpi-logs" class="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700">Kelola Log Penilaian</button>
   <button id="btn-import-sales-kinerja" class="rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 text-xs font-bold transition shadow-sm">Impor Kinerja Sales</button>
@@ -1351,7 +1351,7 @@ export async function mount(container, { session, params }) {
    let ownAttendance = [];
    let attendanceAvailable = false;
    try {
-    if (!["HRD", "SUPERADMIN", "ADMIN"].includes(role) && nik !== String(session.nik || "").trim()) throw new Error("Akses absensi karyawan lain memerlukan HRD");
+    if (!["HRD", "HRGA", "SUPERADMIN", "ADMIN"].includes(role) && nik !== String(session.nik || "").trim()) throw new Error("Akses absensi karyawan lain memerlukan HRD");
     const lastDay = new Date(Date.UTC(Number(period.slice(0, 4)), Number(period.slice(5, 7)), 0)).toISOString().slice(0, 10);
     const response = await authFetch("/api/sync-absen", { method: "POST", body: JSON.stringify({ action: "attendance_list", fromDate: `${period}-01`, toDate: lastDay, nik, limit: 5000, requireSupabase: true }) });
     const result = await response.json();
@@ -2529,7 +2529,7 @@ export async function mount(container, { session, params }) {
  wrap.innerHTML = html;
 
  const userRole = (session?.role || "").toUpperCase();
- const isHrdRole = ["HRD", "SUPERADMIN", "ADMIN"].includes(userRole);
+ const isHrdRole = ["HRD", "HRGA", "SUPERADMIN", "ADMIN"].includes(userRole);
  const btnSample = wrap.querySelector("#btn-download-sample-kpi");
  const btnImport = wrap.querySelector("#btn-import-template");
  const btnPreviewStandard = wrap.querySelector("#btn-preview-kpi-standard");
@@ -4858,7 +4858,7 @@ export async function mount(container, { session, params }) {
 
   filteredLogs.sort((a, b) => new Date(b.tanggal || b.created_at || 0) - new Date(a.tanggal || a.created_at || 0));
 
-  const canManageLog = ["HRD", "SUPERADMIN"].includes(role) && canEdit;
+  const canManageLog = ["HRD", "HRGA", "SUPERADMIN"].includes(role) && canEdit;
 
   wrap.innerHTML = `
     <div class="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 space-y-4">
@@ -5783,7 +5783,7 @@ export async function mount(container, { session, params }) {
     const gmUsers = allUsers.filter(u => {
       const r = (u.role || "").toUpperCase();
       const j = (u.jabatan || "").toUpperCase();
-      return r === "GM" || r === "SUPERADMIN" || r === "HRD" || j.includes("GM") || j.includes("GENERAL MANAGER") || j.includes("MANAGER");
+      return r === "GM" || r === "SUPERADMIN" || r === "HRD" || r === "HRGA" || j.includes("GM") || j.includes("GENERAL MANAGER") || j.includes("MANAGER");
     });
     const supervisorUsers = allUsers.filter(u => {
       const r = String(u.role || "").toUpperCase();
@@ -5898,7 +5898,7 @@ export async function mount(container, { session, params }) {
             <button id="modal-tab-performance" class="px-4 py-2 text-xs font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-700 transition">
                Riwayat Nilai KPI & Log Kinerja
             </button>
-            ${["HRD", "SUPERADMIN"].includes(role) ? `<button id="modal-tab-history" class="px-4 py-2 text-xs font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-700 transition"><i class='fa-solid fa-folder' aria-hidden='true'></i> Riwayat Karyawan</button>` : ""}
+            ${["HRD", "HRGA", "SUPERADMIN"].includes(role) ? `<button id="modal-tab-history" class="px-4 py-2 text-xs font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-700 transition"><i class='fa-solid fa-folder' aria-hidden='true'></i> Riwayat Karyawan</button>` : ""}
           </div>
 
           <!-- Panel 1: Workflow Forms -->
@@ -5945,9 +5945,9 @@ export async function mount(container, { session, params }) {
                     <p class="text-[11px] font-bold text-blue-950">Penilaian 360°: ${escapeHtml(reviewSummary)}</p>
                     <p class="text-[11px] text-blue-800">Pilih penilai sebagai atasan, bawahan, rekan, atau diri sendiri. Hasilnya menjadi bahan rekomendasi HRD.</p>
                   </div>
-                  ${["HRD", "SUPERADMIN"].includes(role) && canDistribusiKpi360 && initialTahap === "REVIEW_HRD" ? `<button type="button" id="btn-distribusi-review-hrd" class="px-3 py-2 rounded-lg bg-maroon-700 text-white text-[11px] font-bold">+ Distribusikan Penilaian</button>` : ""}
+                  ${["HRD", "HRGA", "SUPERADMIN"].includes(role) && canDistribusiKpi360 && initialTahap === "REVIEW_HRD" ? `<button type="button" id="btn-distribusi-review-hrd" class="px-3 py-2 rounded-lg bg-maroon-700 text-white text-[11px] font-bold">+ Distribusikan Penilaian</button>` : ""}
                 </div>
-                ${["HRD", "SUPERADMIN"].includes(role) && reviewTasks.length ? `<div class="max-h-40 overflow-y-auto divide-y divide-blue-100 text-[11px]">${reviewTasks.map(t => {
+                ${["HRD", "HRGA", "SUPERADMIN"].includes(role) && reviewTasks.length ? `<div class="max-h-40 overflow-y-auto divide-y divide-blue-100 text-[11px]">${reviewTasks.map(t => {
                   const isDone = String(t.status || "").toUpperCase() === "DONE";
                   const scoreValid = t.skor_akhir !== null && t.skor_akhir !== undefined && t.skor_akhir !== "" && Number.isFinite(Number(t.skor_akhir));
                   return `<div class="flex items-center justify-between gap-2 py-1">
@@ -6205,7 +6205,7 @@ export async function mount(container, { session, params }) {
               `}
             </div>
           </div>
-          ${["HRD", "SUPERADMIN"].includes(role) ? `<div id="modal-panel-history" class="hidden rounded-2xl bg-slate-50 p-4 text-xs text-slate-600" aria-live="polite">Memuat riwayat penilaian, kehadiran, konseling, dan pelanggaran…</div>` : ""}
+          ${["HRD", "HRGA", "SUPERADMIN"].includes(role) ? `<div id="modal-panel-history" class="hidden rounded-2xl bg-slate-50 p-4 text-xs text-slate-600" aria-live="polite">Memuat riwayat penilaian, kehadiran, konseling, dan pelanggaran…</div>` : ""}
         </div>
       `,
       footerHtml: `
@@ -9313,7 +9313,7 @@ export async function mount(container, { session, params }) {
     COMPLETED: "bg-slate-200 text-slate-700 border-slate-300",
     BATAL: "bg-slate-100 text-slate-500 border-slate-200"
   };
-  const SIKLUS_WIDE_ROLES = ["HRD", "SUPERADMIN", "GM", "DIREKTUR"];
+  const SIKLUS_WIDE_ROLES = ["HRD", "HRGA", "SUPERADMIN", "GM", "DIREKTUR"];
   const siklusToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const siklusSisaHari = (cycle) => {
     const due = String(cycle.tanggal_akhir || cycle.due_date || "").slice(0, 10);

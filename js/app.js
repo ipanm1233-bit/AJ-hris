@@ -1,11 +1,17 @@
-/**
+﻿/**
  * =====================================================================
- * APP.JS — Mesin Router Utama SPA (Hash-based, tanpa reload halaman)
+ * APP.JS â€” Mesin Router Utama SPA (Hash-based, tanpa reload halaman)
  * Portal HRIS & Operasional CV Andela Jaya
  * =====================================================================
  */
 import { getSession, clearSession, logout, computeVisibleMenus, canAccessRoute, MENU_CONFIG, syncSessionWithDb, touchSession, consumeLoginEmailNotice } from "./auth.js";
 import { parseHash, toast, fmtDateTime, openModal, closeModal, fsGetAll, fsGetOwnedRecords } from "./utils.js";
+import {
+ getMorningBriefSections,
+ buildTodoReminderCandidates,
+ buildTodoReminderNotification,
+ markTodoReminderSent
+} from "./dashboard-morning-brief.mjs";
 import { icon, avatar, openNotificationCenter, showMemoDetailById, skeletonShadowLayout } from "./components.js";
 import { db, messaging, firebaseConfig, COL, collection, query, where, getDocs, doc, getDoc } from "./firebase-config.js";
 import { getToken } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-messaging.js";
@@ -16,7 +22,7 @@ import { auth } from "./firebase-config.js";
 
 // Ubah versi ini setiap ada perubahan struktur view agar browser tidak
 // mencampur HTML terbaru dengan modul JavaScript lama dari cache.
-const APP_ASSET_VERSION = "20261218-dashboard-morning-brief-v53";
+const APP_ASSET_VERSION = "20261218-hrga-role-todos-v54";
 const viewContainer = document.getElementById("view-container");
 let currentUnmount = null;
 let currentRoute = null;
@@ -164,6 +170,7 @@ async function boot() {
  bindShellEvents(session);
  startClock();
  aktifkanNotifikasiHP(session);
+ startMorningBriefReminderScheduler(session);
 
  window.addEventListener("hashchange", handleGlobalHashChange);
  
@@ -350,7 +357,7 @@ export async function handleTestAndActivateNotification(session) {
 
  if (Notification.permission === 'granted') {
  await registerDeviceToken();
- sendSafeNotification("HRAPP — Notification Test", {
+ sendSafeNotification("HRAPP â€” Notification Test", {
  body: "Status Notifikasi: AKTIF (ON). Perangkat Anda terhubung!",
  icon: "/assets/icon-192x192.png" 
  });
@@ -369,7 +376,7 @@ export async function handleTestAndActivateNotification(session) {
  const permission = await Notification.requestPermission();
  if (permission === 'granted') {
  await registerDeviceToken();
- sendSafeNotification("HRAPP — Notification Test", {
+ sendSafeNotification("HRAPP â€” Notification Test", {
  body: "Pendaftaran sukses! Modul notifikasi kini dalam status AKTIF (ON).",
  icon: "/assets/icon-192x192.png"
  });
@@ -677,7 +684,7 @@ function highlightActive(route) {
 }
 
 /* ---------------------------------------------------------------------
- * ROUTER — inti navigasi SPA tanpa reload
+ * ROUTER â€” inti navigasi SPA tanpa reload
  * ------------------------------------------------------------------- */
 const ROUTE_TITLES = {
  profile: "Profil Saya",
@@ -788,7 +795,7 @@ async function router(session) {
 		
 		currentRoute = cleanPath;
 		highlightActive(mappedPath);
-		document.title = `${ROUTE_TITLES[mappedPath] || ROUTE_TITLES[cleanPath] || "Portal"} — Andela Jaya HRIS`;
+		document.title = `${ROUTE_TITLES[mappedPath] || ROUTE_TITLES[cleanPath] || "Portal"} â€” Andela Jaya HRIS`;
 		
 		if (params && (params.memo_id || params.id)) {
 			const mId = params.memo_id || params.id;
@@ -1074,6 +1081,90 @@ async function checkUnreadNotifications(session) {
  }
 }
 
+/* ---------------------------------------------------------------------
+ * PENGINGAT TO-DO MORNING BRIEF (HRGA) â€” cek berkala selama aplikasi terbuka
+ * ------------------------------------------------------------------- */
+let morningBriefReminderTimer = null;
+let morningBriefReminderBusy = false;
+
+async function showTodoDeviceNotification(notification) {
+ if (typeof window === "undefined") return false;
+ try {
+  if ("serviceWorker" in navigator) {
+   const registration = await navigator.serviceWorker.ready.catch(() => null);
+   if (registration && typeof registration.showNotification === "function") {
+    await registration.showNotification(notification.title, {
+     body: notification.body,
+     icon: "/assets/icon-192x192.png",
+     badge: "/assets/icon-192x192.png",
+     tag: notification.tag,
+     data: { link: notification.link || "#dashboard" }
+    });
+    return true;
+   }
+  }
+ } catch (error) {
+  console.warn("Notifikasi service worker gagal:", error?.message || error);
+ }
+ try {
+  if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+   const notif = new Notification(notification.title, {
+    body: notification.body,
+    icon: "/assets/icon-192x192.png",
+    tag: notification.tag
+   });
+   notif.onclick = () => {
+    window.focus();
+    if (notification.link) window.location.hash = notification.link;
+    notif.close();
+   };
+   return true;
+  }
+ } catch (error) {
+  console.warn("Notification API gagal:", error?.message || error);
+ }
+ return false;
+}
+
+async function checkMorningBriefTodoReminders(session) {
+ if (!session || morningBriefReminderBusy) return;
+ const sections = getMorningBriefSections(session.role);
+ if (!sections.includes("todos")) return;
+ const uid = String(session.uid || "").trim();
+ if (!uid) return;
+ morningBriefReminderBusy = true;
+ try {
+  const snap = await getDocs(query(collection(db, COL.MORNING_BRIEF_TODOS), where("uid", "==", uid)));
+  const todos = snap.docs.map(item => ({ ...item.data(), id: item.id, _docId: item.id }));
+  const now = new Date();
+  const candidates = buildTodoReminderCandidates(todos, now, { session });
+  for (const candidate of candidates) {
+   const payload = buildTodoReminderNotification(candidate.todo, now);
+   const shown = await showTodoDeviceNotification(payload);
+   if (!shown) {
+    toast(`${payload.title}: ${payload.body}`, "warning");
+   }
+   markTodoReminderSent(candidate.todo, session);
+  }
+ } catch (error) {
+  console.warn("Pemeriksaan pengingat to-do gagal:", error?.message || error);
+ } finally {
+  morningBriefReminderBusy = false;
+ }
+}
+
+function startMorningBriefReminderScheduler(session) {
+ const sections = getMorningBriefSections(session?.role);
+ if (!sections.includes("todos")) return;
+ if (morningBriefReminderTimer) clearInterval(morningBriefReminderTimer);
+ setTimeout(() => checkMorningBriefTodoReminders(session), 4000);
+ morningBriefReminderTimer = setInterval(() => checkMorningBriefTodoReminders(session), 30000);
+ document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") checkMorningBriefTodoReminders(session);
+ });
+ window.addEventListener("focus", () => checkMorningBriefTodoReminders(session));
+}
+
 function startClock() {
  const el = document.getElementById("header-clock");
  if (!el) return;
@@ -1085,3 +1176,4 @@ function startClock() {
 }
 
 boot();
+

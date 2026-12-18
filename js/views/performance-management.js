@@ -141,7 +141,7 @@ export async function mount(container, { session, params }) {
 
   const role = upper(session?.role);
   const posisi = upper(session?.posisi || session?.jabatan);
-  const isAdminRole = ["HRD", "SUPERADMIN", "DIREKTUR", "GM"].includes(role);
+  const isAdminRole = ["HRD", "HRGA", "SUPERADMIN", "DIREKTUR", "GM"].includes(role);
   const isManagerRole = isAdminRole || ["MANAGER", "SPV", "KOORDINATOR", "ATASAN", "BRANCH MANAGER", "BRANCH_MANAGER", "KEPALA CABANG", "KACAB"].includes(role)
     || posisi.includes("SUPERVISOR") || posisi.includes("SPV") || posisi.includes("MANAGER") || posisi.includes("KEPALA CABANG");
   const canEdit = await canEditModuleData(session).catch(() => false);

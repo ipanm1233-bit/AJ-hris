@@ -10,7 +10,10 @@ import {
  morningBriefDateKey,
  isMorningBriefDismissed,
  markMorningBriefDismissed,
- buildMorningBriefData
+ buildMorningBriefData,
+ validateTodoInput,
+ sortTodos,
+ normalizeTodoRecord
 } from "../dashboard-morning-brief.mjs";
 import { getLeaveApprovalOption, getLeaveApprovalStatus, isLeaveApprovalOverdue, isLeaveRequestRecord, leaveApprovalDateKey, leaveApprovalOverdueDays, formatLeaveApprovalDate } from "../leave-approval.mjs";
 import { openLeaveFollowupModal } from "../leave-approval-ui.js";
@@ -46,14 +49,14 @@ export async function mount(container, { session }) {
   greetingEl.textContent = `${greet}, ${firstName}`;
  }
 
- const isHrd = session.role === "HRD" || session.role === "SUPERADMIN";
+ const isHrd = ["HRD", "HRGA"].includes(session.role) || session.role === "SUPERADMIN";
 
  // Widget dashboard karyawan bisa diatur HRD per-karyawan (user_dashboard_widgets)
  // atau secara global (dashboard_widgets). Default: semua widget aktif jika belum diatur.
  const WIDGET_IDS = DASH_WIDGETS.map(widget => widget.id);
  const forcedHidden = new Set();
  // Widget follow-up hanya relevan untuk HRD/Superadmin.
- if (!["HRD", "SUPERADMIN"].includes(String(session?.role || "").toUpperCase())) {
+ if (!["HRD", "HRGA", "SUPERADMIN"].includes(String(session?.role || "").toUpperCase())) {
   forcedHidden.add("dash-widget-leave-followup");
  }
  setupDashboardLayout(container, session, forcedHidden);
@@ -807,10 +810,10 @@ function morningBriefEmpty(message) {
  return `<p class="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-3 py-4 text-center text-[11px] italic text-slate-400">${escapeHtml(message)}</p>`;
 }
 
-function renderMorningBriefSection({ title, subtitle = "", count = null, iconName = "star", iconTone = "bg-slate-100 text-slate-600", borderTone = "border-slate-100", bodyHtml = "" }) {
+function renderMorningBriefSection({ title, subtitle = "", count = null, countId = "", iconName = "star", iconTone = "bg-slate-100 text-slate-600", borderTone = "border-slate-100", bodyHtml = "" }) {
  const countHtml = count === null || count === undefined
   ? ""
-  : `<span class="shrink-0 rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-black text-slate-600">${escapeHtml(String(count))}</span>`;
+  : `<span ${countId ? `id="${escapeHtml(countId)}"` : ""} class="shrink-0 rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-black text-slate-600">${escapeHtml(String(count))}</span>`;
  return `
  <section class="overflow-hidden rounded-2xl border ${borderTone} bg-white shadow-2xs">
   <div class="flex items-start justify-between gap-2 border-b border-slate-100 px-4 py-3">
@@ -944,6 +947,23 @@ function renderMorningBriefContractsSection(data) {
  });
 }
 
+function formatMorningBriefDateTime(isoValue) {
+ const date = new Date(isoValue);
+ if (Number.isNaN(date.getTime())) return "-";
+ try {
+  return date.toLocaleString("id-ID", {
+   day: "2-digit",
+   month: "short",
+   year: "numeric",
+   hour: "2-digit",
+   minute: "2-digit",
+   timeZone: "Asia/Jakarta"
+  });
+ } catch {
+  return date.toISOString();
+ }
+}
+
 function renderMorningBriefVehiclesSection(data) {
  const rows = data.vehicleRenewals || [];
  const bodyHtml = rows.length
@@ -961,15 +981,15 @@ function renderMorningBriefVehiclesSection(data) {
        <span class="rounded-md border border-slate-800 bg-slate-900 px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider text-amber-400">${escapeHtml(item.plate)}</span>
        <span class="text-[10px] font-bold text-slate-700">${escapeHtml(item.name)}</span>
       </div>
-      <p class="mt-1 text-[10px] font-semibold text-slate-500">Perpanjangan ${escapeHtml(item.type)} · jatuh tempo ${escapeHtml(fmtDateShort(item.dueDate))}</p>
+      <p class="mt-1 text-[10px] font-semibold text-slate-500">${escapeHtml(item.type)} · jatuh tempo ${escapeHtml(fmtDateShort(item.dueDate))}</p>
      </div>
      <span class="shrink-0 rounded-lg border px-2 py-1 text-[10px] font-bold ${badgeTone}">${escapeHtml(dueLabel)}</span>
     </div>`;
   }).join("")}</div>`
-  : morningBriefEmpty("Tidak ada kendaraan yang perlu perpanjangan KIR / STNK saat ini.");
+  : morningBriefEmpty("Tidak ada kendaraan yang perlu perpanjangan STNK, pajak 5 tahunan, KIR, atau service saat ini.");
  return renderMorningBriefSection({
-  title: "KIR & STNK Perlu Diperpanjang",
-  subtitle: "Jatuh tempo KIR dan STNK tahunan kendaraan dalam 30 hari atau sudah terlewat. Tindak lanjuti di menu Kendaraan.",
+  title: "Legalitas & Service Kendaraan",
+  subtitle: "STNK tahunan, pajak 5 tahunan, dan KIR jatuh tempo dalam 30 hari; jadwal rutin service dalam 14 hari (termasuk yang sudah terlewat). Tindak lanjuti di menu Kendaraan.",
   count: rows.length,
   iconName: "truck",
   iconTone: "bg-orange-100 text-orange-700",
@@ -992,6 +1012,242 @@ function renderMorningBriefAffirmationSection(data) {
  </section>`;
 }
 
+function renderMorningBriefTodoItems(todos = []) {
+ const rows = sortTodos(todos);
+ if (!rows.length) {
+  return morningBriefEmpty("Belum ada to-do. Tambahkan tugas beserta tanggal dan jam deadline-nya di atas.");
+ }
+ const nowMs = Date.now();
+ return `<div class="space-y-2">${rows.map(item => {
+  const dueMs = item.dueAt ? new Date(item.dueAt).getTime() : NaN;
+  const overdue = !item.done && Number.isFinite(dueMs) && dueMs < nowMs;
+  const idAttr = escapeHtml(item.id || "");
+  const badgeTone = item.done
+   ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+   : overdue
+    ? "border-rose-200 bg-rose-50 text-rose-700"
+    : "border-amber-200 bg-amber-50 text-amber-700";
+  const statusText = item.done ? "Selesai" : overdue ? "Terlambat" : "Aktif";
+  return `
+  <div class="flex min-w-0 items-start gap-2.5 rounded-xl border ${item.done ? "border-emerald-100 bg-emerald-50/40" : overdue ? "border-rose-100 bg-rose-50/40" : "border-slate-100 bg-slate-50/50"} p-2.5">
+   <button type="button" data-todo-action="toggle" data-todo-id="${idAttr}" title="${item.done ? "Tandai belum selesai" : "Tandai selesai"}" aria-label="${item.done ? "Tandai belum selesai" : "Tandai selesai"}" class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${item.done ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-300 bg-white text-transparent hover:border-emerald-600"} text-[11px] font-black transition cursor-pointer">&#10003;</button>
+   <div class="min-w-0 flex-1">
+    <p class="break-words text-xs font-bold ${item.done ? "text-slate-400 line-through" : "text-slate-800"}">${escapeHtml(item.title || "(Tanpa judul)")}</p>
+    <div class="mt-1 flex flex-wrap items-center gap-1.5">
+     <span class="text-[10px] font-semibold text-slate-500">Deadline: ${escapeHtml(formatMorningBriefDateTime(item.dueAt))} WIB</span>
+     <span class="rounded-md border px-1.5 py-0.5 text-[9px] font-bold ${badgeTone}">${statusText}</span>
+    </div>
+   </div>
+   <div class="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center">
+    ${!item.done ? `<button type="button" data-todo-action="edit" data-todo-id="${idAttr}" class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-600 transition hover:bg-slate-50 cursor-pointer">Ubah</button>` : ""}
+    <button type="button" data-todo-action="delete" data-todo-id="${idAttr}" class="rounded-lg border border-rose-200 bg-white px-2 py-1 text-[10px] font-bold text-rose-600 transition hover:bg-rose-50 cursor-pointer">Hapus</button>
+   </div>
+  </div>`;
+ }).join("")}</div>`;
+}
+
+function renderMorningBriefTodosSection(data) {
+ const rows = sortTodos(data.todos || []);
+ const todayDate = data.dateKey || morningBriefDateKey(new Date());
+ const bodyHtml = `
+ <form id="morning-brief-todo-form" class="space-y-2.5" novalidate>
+  <div class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_150px_112px]">
+   <div>
+    <label for="morning-brief-todo-title" class="sr-only">Judul to-do</label>
+    <input id="morning-brief-todo-title" type="text" maxlength="160" autocomplete="off" placeholder="Tulis tugas / to-do..." class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 outline-none transition focus:border-maroon-500" />
+   </div>
+   <div>
+    <label for="morning-brief-todo-date" class="sr-only">Tanggal deadline</label>
+    <input id="morning-brief-todo-date" type="date" value="${escapeHtml(todayDate)}" min="${escapeHtml(todayDate)}" title="Tanggal deadline" class="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none transition focus:border-maroon-500" />
+   </div>
+   <div>
+    <label for="morning-brief-todo-time" class="sr-only">Jam deadline</label>
+    <input id="morning-brief-todo-time" type="time" value="17:00" title="Jam deadline" class="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 outline-none transition focus:border-maroon-500" />
+   </div>
+  </div>
+  <div class="flex flex-wrap items-center justify-between gap-2">
+   <p class="text-[10px] leading-relaxed text-slate-400">Deadline memakai WIB. Pengingat perangkat muncul otomatis saat deadline tersisa 30 menit atau sudah terlewat.</p>
+   <div class="flex items-center gap-1.5">
+    <button type="button" id="morning-brief-todo-cancel" class="hidden rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600 transition hover:bg-slate-50 cursor-pointer">Batal Ubah</button>
+    <button type="submit" id="morning-brief-todo-submit" class="rounded-lg bg-maroon-700 px-3.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-maroon-800 cursor-pointer">Tambah To-Do</button>
+   </div>
+  </div>
+ </form>
+ <div id="morning-brief-todo-list" class="mt-3">${renderMorningBriefTodoItems(rows)}</div>`;
+ return renderMorningBriefSection({
+  title: "To-Do List Berdeadline",
+  subtitle: "Catatan tugas pribadi Anda. Data tersimpan per akun dan pengingat dikirim ke perangkat saat deadline mendekat.",
+  count: rows.length,
+  countId: "morning-brief-todo-count",
+  iconName: "clock",
+  iconTone: "bg-violet-100 text-violet-700",
+  borderTone: "border-violet-100",
+  bodyHtml
+ });
+}
+
+function bindMorningBriefTodoForm(modal, session, data) {
+ const form = modal.querySelector("#morning-brief-todo-form");
+ const titleInput = modal.querySelector("#morning-brief-todo-title");
+ const dateInput = modal.querySelector("#morning-brief-todo-date");
+ const timeInput = modal.querySelector("#morning-brief-todo-time");
+ const submitBtn = modal.querySelector("#morning-brief-todo-submit");
+ const cancelBtn = modal.querySelector("#morning-brief-todo-cancel");
+ const listEl = modal.querySelector("#morning-brief-todo-list");
+ const countEl = modal.querySelector("#morning-brief-todo-count");
+ if (!form || !titleInput || !dateInput || !timeInput || !submitBtn || !listEl) return;
+
+ const uid = String(session?.uid || "").trim();
+ const fallbackDate = data.dateKey || morningBriefDateKey(new Date());
+ let todos = sortTodos(data.todos || []);
+ let editingId = "";
+ let busy = false;
+
+ const rerender = () => {
+  todos = sortTodos(todos);
+  listEl.innerHTML = renderMorningBriefTodoItems(todos);
+  if (countEl) countEl.textContent = String(todos.length);
+ };
+
+ const resetForm = () => {
+  editingId = "";
+  form.reset();
+  dateInput.value = fallbackDate;
+  dateInput.min = fallbackDate;
+  timeInput.value = "17:00";
+  submitBtn.textContent = "Tambah To-Do";
+  cancelBtn?.classList.add("hidden");
+ };
+
+ const startEdit = (id) => {
+  const item = todos.find(todo => todo.id === id);
+  if (!item) return;
+  editingId = id;
+  titleInput.value = item.title || "";
+  dateInput.value = item.dueDate || fallbackDate;
+  dateInput.min = "";
+  timeInput.value = item.dueTime || "09:00";
+  submitBtn.textContent = "Simpan Perubahan";
+  cancelBtn?.classList.remove("hidden");
+  titleInput.focus();
+ };
+
+ const handleSubmit = async (event) => {
+  event?.preventDefault?.();
+  if (busy) return;
+  if (!uid) {
+   toast("UID pengguna tidak ditemukan. Silakan muat ulang halaman.", "error");
+   return;
+  }
+  const validation = validateTodoInput({
+   title: titleInput.value,
+   date: dateInput.value,
+   time: timeInput.value,
+   now: new Date()
+  });
+  if (!validation.ok) {
+   toast(validation.error, "warning");
+   return;
+  }
+  if (typeof Notification !== "undefined" && Notification.permission === "default") {
+   try { Notification.requestPermission().catch(() => {}); } catch (error) { /* pengingat tetap tampil in-app */ }
+  }
+  busy = true;
+  submitBtn.disabled = true;
+  const originalText = submitBtn.textContent;
+  submitBtn.textContent = "Menyimpan...";
+  try {
+   const value = validation.value;
+   if (editingId) {
+    await fsUpdate(COL.MORNING_BRIEF_TODOS, editingId, {
+     title: value.title,
+     due_at: value.dueAt,
+     due_date: value.dueDate,
+     due_time: value.dueTime,
+     updated_at: new Date().toISOString()
+    });
+    todos = todos.map(item => item.id === editingId
+     ? normalizeTodoRecord({ ...item, title: value.title, due_at: value.dueAt, due_date: value.dueDate, due_time: value.dueTime })
+     : item);
+    toast("To-do berhasil diperbarui.", "success");
+   } else {
+    const payload = {
+     uid,
+     username: String(session?.username || "").trim(),
+     nama: String(session?.nama || "").trim(),
+     title: value.title,
+     due_at: value.dueAt,
+     due_date: value.dueDate,
+     due_time: value.dueTime,
+     done: false,
+     completed_at: "",
+     updated_at: new Date().toISOString()
+    };
+    const newId = await fsAdd(COL.MORNING_BRIEF_TODOS, payload);
+    todos = [...todos, normalizeTodoRecord({ ...payload, id: newId, created_at: new Date().toISOString() })];
+    toast("To-do berhasil ditambahkan.", "success");
+   }
+   resetForm();
+   rerender();
+  } catch (error) {
+   console.error("Gagal menyimpan to-do:", error);
+   toast("Gagal menyimpan to-do: " + (error?.message || "kesalahan tidak diketahui"), "error");
+  } finally {
+   busy = false;
+   submitBtn.disabled = false;
+   submitBtn.textContent = editingId ? originalText : "Tambah To-Do";
+  }
+ };
+
+ const handleListClick = async (event) => {
+  const button = event.target.closest("[data-todo-action]");
+  if (!button || busy) return;
+  const action = button.dataset.todoAction;
+  const id = button.dataset.todoId;
+  if (!id) return;
+  const item = todos.find(todo => todo.id === id);
+  if (!item) return;
+  if (action === "edit") {
+   startEdit(id);
+   return;
+  }
+  if (action !== "toggle" && action !== "delete") return;
+  busy = true;
+  button.disabled = true;
+  try {
+   if (action === "toggle") {
+    const nextDone = !item.done;
+    const completedAt = nextDone ? new Date().toISOString() : "";
+    await fsUpdate(COL.MORNING_BRIEF_TODOS, id, {
+     done: nextDone,
+     completed_at: completedAt,
+     updated_at: new Date().toISOString()
+    });
+    todos = todos.map(todo => todo.id === id
+     ? normalizeTodoRecord({ ...todo, done: nextDone, completed_at: completedAt })
+     : todo);
+    if (nextDone && editingId === id) resetForm();
+    rerender();
+   } else if (action === "delete") {
+    await fsDelete(COL.MORNING_BRIEF_TODOS, id);
+    todos = todos.filter(todo => todo.id !== id);
+    if (editingId === id) resetForm();
+    rerender();
+   }
+  } catch (error) {
+   console.error("Gagal memperbarui to-do:", error);
+   toast("Gagal memperbarui to-do: " + (error?.message || "kesalahan tidak diketahui"), "error");
+   rerender();
+  } finally {
+   busy = false;
+  }
+ };
+
+ form.addEventListener("submit", handleSubmit);
+ listEl.addEventListener("click", handleListClick);
+ cancelBtn?.addEventListener("click", resetForm);
+}
+
 function renderMorningBriefBody(session, data) {
  const role = String(data.role || session?.role || "").toUpperCase();
  const firstName = String(session?.nama || session?.username || "Tim").split(" ")[0] || "Tim";
@@ -1002,7 +1258,10 @@ function renderMorningBriefBody(session, data) {
  if (sections.includes("contracts")) parts.push(renderMorningBriefContractsSection(data));
  if (sections.includes("vehicles")) parts.push(renderMorningBriefVehiclesSection(data));
  if (sections.includes("affirmation")) parts.push(renderMorningBriefAffirmationSection(data));
- const intro = `Ringkasan cuti, momen spesial, kontrak, kendaraan, dan afirmasi pagi untuk tim ${role}.`;
+ if (sections.includes("todos")) parts.push(renderMorningBriefTodosSection(data));
+ const intro = sections.includes("todos")
+  ? `Ringkasan cuti, momen spesial, kontrak, kendaraan, afirmasi pagi, dan to-do list berdeadline untuk tim ${role}.`
+  : `Ringkasan cuti dan momen spesial untuk tim ${role}.`;
  return `
  <div class="space-y-4">
   <div class="rounded-2xl bg-gradient-to-r from-maroon-800 via-rose-700 to-amber-500 p-4 text-white shadow-sm sm:p-5">
@@ -1032,6 +1291,7 @@ function openMorningBriefModal(session, data) {
     <button type="button" id="morning-brief-done" class="shrink-0 rounded-xl bg-maroon-700 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-maroon-800 cursor-pointer">Sudah</button>
    </div>`,
   onMount: (modal) => {
+   bindMorningBriefTodoForm(modal, session, data);
    const doneButton = modal.querySelector("#morning-brief-done");
    if (!doneButton) return;
    doneButton.onclick = () => {
@@ -1042,28 +1302,39 @@ function openMorningBriefModal(session, data) {
  });
 }
 
+async function fetchMorningBriefTodos(session) {
+ const uid = String(session?.uid || "").trim();
+ if (!uid) return [];
+ const snap = await getDocs(query(collection(db, COL.MORNING_BRIEF_TODOS), where("uid", "==", uid)));
+ return sortTodos(snap.docs.map(item => ({ ...item.data(), id: item.id, _docId: item.id })));
+}
+
 async function loadMorningBriefPopup(container, session) {
  if (!isMorningBriefRole(session?.role)) return;
  const dateKey = morningBriefDateKey(new Date());
  if (!dateKey || isMorningBriefDismissed(session, dateKey)) return;
  const sections = getMorningBriefSections(session?.role);
  const needVehicles = sections.includes("vehicles");
- const [employeesResult, leavesResult, vehiclesResult] = await Promise.allSettled([
+ const needTodos = sections.includes("todos");
+ const [employeesResult, leavesResult, vehiclesResult, todosResult] = await Promise.allSettled([
   fsGetAll(COL.MASTER_KARYAWAN),
   fsGetAll(COL.MASTER_CUTI),
-  needVehicles ? fsGetAll(COL.MASTER_KENDARAAN) : Promise.resolve([])
+  needVehicles ? fsGetAll(COL.MASTER_KENDARAAN) : Promise.resolve([]),
+  needTodos ? fetchMorningBriefTodos(session) : Promise.resolve([])
  ]);
  // Jangan tampilkan popup jika pengguna sudah berpindah halaman saat data dimuat.
  if (!container.querySelector("#dash-layout-root")) return;
  const employees = employeesResult.status === "fulfilled" && Array.isArray(employeesResult.value) ? employeesResult.value : [];
  const leaves = leavesResult.status === "fulfilled" && Array.isArray(leavesResult.value) ? leavesResult.value : [];
  const vehicles = vehiclesResult.status === "fulfilled" && Array.isArray(vehiclesResult.value) ? vehiclesResult.value : [];
+ const todos = todosResult.status === "fulfilled" && Array.isArray(todosResult.value) ? todosResult.value : [];
  const data = buildMorningBriefData({
   role: session?.role,
   dateKey,
   employees,
   leaves,
-  vehicles
+  vehicles,
+  todos
  });
  openMorningBriefModal(session, data);
 }
@@ -1075,7 +1346,7 @@ async function loadCutiHariIni(container, session) {
  const countEl = container.querySelector("#dash-cuti-count");
  const linkEl = container.querySelector("#dash-cuti-link");
  if (linkEl) {
-  linkEl.href = ["HRD", "SUPERADMIN"].includes(String(session?.role || "").toUpperCase()) ? "#cuti" : "#pengajuan-cuti";
+  linkEl.href = ["HRD", "HRGA", "SUPERADMIN"].includes(String(session?.role || "").toUpperCase()) ? "#cuti" : "#pengajuan-cuti";
  }
  const now = new Date();
  const todayStr = localDateStr(now);
@@ -1138,7 +1409,7 @@ async function loadLeaveFollowupWidget(container, session) {
  const wrap = container.querySelector("#dash-leave-followup-list");
  if (!wrap) return;
  const countEl = container.querySelector("#dash-leave-followup-count");
- if (!["HRD", "SUPERADMIN"].includes(String(session?.role || "").toUpperCase())) return;
+ if (!["HRD", "HRGA", "SUPERADMIN"].includes(String(session?.role || "").toUpperCase())) return;
  try {
   const rows = (await fsGetAll(COL.DATA_PENGAJUAN))
    .filter(record => isLeaveRequestRecord(record) && isLeaveApprovalOverdue(record))
@@ -1207,7 +1478,7 @@ function publicationMatchesSession(item, session, privileged = false) {
 async function loadEmployeeInformation(container, session) {
  const wrap = container.querySelector("#dash-information");
  if (!wrap) return;
- const isHrdRole = ["HRD", "SUPERADMIN"].includes((session?.role || "").toUpperCase());
+ const isHrdRole = ["HRD", "HRGA", "SUPERADMIN"].includes((session?.role || "").toUpperCase());
  const manageButton = container.querySelector("#dash-information-manage");
  if (manageButton) manageButton.classList.toggle("hidden", !isHrdRole);
  try {
@@ -1258,7 +1529,7 @@ async function loadAnnouncements(container, session) {
  const q = query(collection(db, COL.BROADCAST), orderBy("tanggal", "desc"), limit(20));
  const snap = await getDocs(q);
  const now = new Date();
- const isHrdRole = ["HRD", "SUPERADMIN", "ADMIN", "ADMINISTRATOR", "DIREKTUR", "GM", "FINANCE"].includes((session?.role || "").toUpperCase());
+ const isHrdRole = ["HRD", "HRGA", "SUPERADMIN", "ADMIN", "ADMINISTRATOR", "DIREKTUR", "GM", "FINANCE"].includes((session?.role || "").toUpperCase());
  const dismissedIds = getDismissedAnnouncements(session).map(String);
 
  const validMemos = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(r => {
@@ -1297,7 +1568,7 @@ async function loadAnnouncements(container, session) {
 
 function openAnnouncementDetailModal(memo, session, onRefresh) {
  if (!memo) return;
- const isHrdRole = ["HRD", "SUPERADMIN", "ADMIN", "ADMINISTRATOR", "DIREKTUR", "GM", "FINANCE"].includes((session?.role || "").toUpperCase());
+ const isHrdRole = ["HRD", "HRGA", "SUPERADMIN", "ADMIN", "ADMINISTRATOR", "DIREKTUR", "GM", "FINANCE"].includes((session?.role || "").toUpperCase());
  const isCreator = memo.dibuat_oleh && memo.dibuat_oleh.toLowerCase() === String(session?.nama || "").toLowerCase();
  const canDeleteDb = isHrdRole || isCreator;
 
@@ -1360,7 +1631,7 @@ async function loadContractExpiry(container, session) {
  const wrapOuter = container.querySelector("#dash-contract-widget-wrap");
  if (!wrapOuter) return;
 
- const isHrd = session.role === "HRD" || session.role === "SUPERADMIN";
+ const isHrd = ["HRD", "HRGA"].includes(session.role) || session.role === "SUPERADMIN";
  const isAtasanRole = ["SPV", "MANAGER", "GM", "ATASAN", "MANAJEMEN", "BRANCH MANAGER", "BRANCH_MANAGER", "KEPALA_CABANG", "KACAB"].includes((session.role || "").toUpperCase());
 
  try {
@@ -1631,7 +1902,7 @@ function isRecordMatchingUser(record, userSession, userEmpObj = null) {
 }
 
 async function loadAttendanceAnalytics(container, session) {
-  const isHrd = session.role === "HRD" || session.role === "SUPERADMIN";
+  const isHrd = ["HRD", "HRGA"].includes(session.role) || session.role === "SUPERADMIN";
   const titleEl = container.querySelector("#dash-attendance-title");
   const bodyEl = container.querySelector("#dash-attendance-body");
   if (!bodyEl) return;
@@ -2077,7 +2348,7 @@ async function loadAttendanceAnalytics(container, session) {
 
 /* ------------------------ h. PERFORMANCE WIDGET ------------------------ */
 async function loadPerformanceWidget(container, session) {
- const isHrd = session.role === "HRD" || session.role === "SUPERADMIN";
+ const isHrd = ["HRD", "HRGA"].includes(session.role) || session.role === "SUPERADMIN";
  const titleEl = container.querySelector("#dash-performance-title");
  const bodyEl = container.querySelector("#dash-performance-body");
  if (!bodyEl) return;

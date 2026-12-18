@@ -7603,6 +7603,7 @@ export async function openInviteEmployeeModal(defaultEmpNikOrName = "") {
                 <option value="WAREHOUSE">WAREHOUSE</option>
                 <option value="FINANCE">FINANCE</option>
                 <option value="HRD">HRD</option>
+                <option value="HRGA">HRGA</option>
               </select>
             </div>
             <div>
