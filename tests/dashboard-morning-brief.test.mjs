@@ -44,15 +44,11 @@ test("morning brief hanya untuk role HRD dan HRGA", () => {
   assert.equal(normalizeMorningBriefRole(" hrd "), "HRD");
 });
 
-test("bagian popup dibedakan antara HRD dan HRGA", () => {
-  assert.deepEqual(getMorningBriefSections("HRD"), ["leave", "celebrations"]);
-  assert.deepEqual(getMorningBriefSections("HRGA"), [
-    "leave",
-    "celebrations",
-    "contracts",
-    "vehicles",
-    "affirmation",
-  ]);
+test("popup HRD dan HRGA memuat seluruh bagian ringkasan pagi", () => {
+  const allSections = ["leave", "celebrations", "contracts", "vehicles", "affirmation"];
+  assert.deepEqual(getMorningBriefSections("HRD"), allSections);
+  assert.deepEqual(getMorningBriefSections("hrd"), allSections);
+  assert.deepEqual(getMorningBriefSections("HRGA"), allSections);
   assert.deepEqual(getMorningBriefSections("SUPERADMIN"), []);
   assert.deepEqual(getMorningBriefSections(undefined), []);
 });
@@ -184,7 +180,7 @@ test("afirmasi positif harian konsisten dan berganti setiap tanggal", () => {
   assert.equal(getDailyPositiveAffirmation(""), POSITIVE_AFFIRMATIONS[0]);
 });
 
-test("buildMorningBriefData menyaring bagian khusus HRGA untuk role HRD", () => {
+test("buildMorningBriefData role HRD juga memuat kontrak, kendaraan, dan afirmasi", () => {
   const employees = [
     { nama_karyawan: "Andi", tgl_lahir: "1990-12-18", tgl_join: "2020-12-18", status_karyawan: "PKWT", kontrak_habis: "2026-12-25", aktif_tdk_aktif: "AKTIF" },
   ];
@@ -193,20 +189,23 @@ test("buildMorningBriefData menyaring bagian khusus HRGA untuk role HRD", () => 
   ];
   const vehicles = [
     { no_polisi: "B 1 A", merk: "X", tipe: "Y", tgl_kir: "2026-12-20" },
+    { no_polisi: "E 8599 BF", merk: "Mitsubishi", tipe: "L300", tgl_stnk_tahunan: "2026-10-14" },
+    { no_polisi: "E 8267 AS", merk: "Isuzu", tipe: "Elf", tgl_stnk_tahunan: "2026-12-23" },
   ];
 
   const hrd = buildMorningBriefData({ role: "hrd", dateKey: "2026-12-18", employees, leaves, vehicles });
   assert.equal(hrd.leaveToday.length, 1);
   assert.equal(hrd.birthdays.length, 1);
   assert.equal(hrd.anniversaries.length, 1);
-  assert.deepEqual(hrd.contractsDue, []);
-  assert.deepEqual(hrd.vehicleRenewals, []);
-  assert.equal(hrd.affirmation, "");
+  assert.equal(hrd.contractsDue.length, 1);
+  assert.equal(hrd.contractsDue[0].name, "Andi");
+  assert.equal(hrd.vehicleRenewals.length, 3);
+  assert.ok(hrd.affirmation.length > 0);
 
   const hrga = buildMorningBriefData({ role: "HRGA", dateKey: "2026-12-18", employees, leaves, vehicles });
   assert.equal(hrga.leaveToday.length, 1);
   assert.equal(hrga.contractsDue.length, 1);
-  assert.equal(hrga.vehicleRenewals.length, 1);
+  assert.equal(hrga.vehicleRenewals.length, 3);
   assert.ok(hrga.affirmation.length > 0);
 });
 
@@ -215,8 +214,8 @@ test("penutupan popup tersimpan per pengguna dan per tanggal WIB", () => {
   const session = { uid: "u-123", nama: "Siti HRGA", role: "HRGA" };
   const dateKey = "2026-12-18";
 
-  assert.equal(morningBriefStorageKey(session), "andela_morning_brief_v1_u-123");
-  assert.equal(morningBriefStorageKey({ nama: "A B" }), "andela_morning_brief_v1_a_b");
+  assert.equal(morningBriefStorageKey(session), "andela_morning_brief_v2_u-123");
+  assert.equal(morningBriefStorageKey({ nama: "A B" }), "andela_morning_brief_v2_a_b");
   assert.equal(isMorningBriefDismissed(session, dateKey, storage), false);
   assert.equal(markMorningBriefDismissed(session, dateKey, storage), true);
   assert.equal(isMorningBriefDismissed(session, dateKey, storage), true);

@@ -23,15 +23,22 @@ import {
 } from "./employee-dates.mjs";
 
 export const MORNING_BRIEF_ROLES = Object.freeze(["HRD", "HRGA"]);
+const ALL_MORNING_BRIEF_SECTIONS = Object.freeze([
+  "leave",
+  "celebrations",
+  "contracts",
+  "vehicles",
+  "affirmation",
+]);
 export const MORNING_BRIEF_ROLE_SECTIONS = Object.freeze({
-  HRD: Object.freeze(["leave", "celebrations"]),
-  HRGA: Object.freeze(["leave", "celebrations", "contracts", "vehicles", "affirmation"]),
+  HRD: ALL_MORNING_BRIEF_SECTIONS,
+  HRGA: ALL_MORNING_BRIEF_SECTIONS,
 });
 
 export const CONTRACT_DUE_WINDOW_DAYS = 60;
 export const VEHICLE_DUE_WINDOW_DAYS = 30;
 
-const MORNING_BRIEF_ACK_PREFIX = "andela_morning_brief_v1_";
+const MORNING_BRIEF_ACK_PREFIX = "andela_morning_brief_v2_";
 const INACTIVE_TOKENS = [
   "TIDAK AKTIF",
   "NONAKTIF",

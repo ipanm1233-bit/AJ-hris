@@ -1002,9 +1002,7 @@ function renderMorningBriefBody(session, data) {
  if (sections.includes("contracts")) parts.push(renderMorningBriefContractsSection(data));
  if (sections.includes("vehicles")) parts.push(renderMorningBriefVehiclesSection(data));
  if (sections.includes("affirmation")) parts.push(renderMorningBriefAffirmationSection(data));
- const intro = role === "HRGA"
-  ? "Ringkasan cuti, momen spesial, kontrak, kendaraan, dan afirmasi pagi untuk tim HRGA."
-  : "Ringkasan karyawan cuti serta ulang tahun & anniversary untuk tim HRD.";
+ const intro = `Ringkasan cuti, momen spesial, kontrak, kendaraan, dan afirmasi pagi untuk tim ${role}.`;
  return `
  <div class="space-y-4">
   <div class="rounded-2xl bg-gradient-to-r from-maroon-800 via-rose-700 to-amber-500 p-4 text-white shadow-sm sm:p-5">
