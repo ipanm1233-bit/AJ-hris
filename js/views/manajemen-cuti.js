@@ -1,6 +1,7 @@
 import { db, COL, collection, doc, updateDoc, getDocs, query, where } from "../firebase-config.js";
 import { fsGetAll, toast, escapeHtml, smartParseDate, toNumber, getCalculatedJatahCuti, getCarryoverPercentage, calculateCarryoverJatah, openModal, closeModal } from "../utils.js";
 import { emptyState } from "../components.js";
+import { getAutoJatahTahunan, monthsSinceJoin } from "../leave-entitlement.mjs";
 
 export async function mount(container, { session }) {
   // Memastikan library pembaca Excel (SheetJS) ter-load dengan aman
@@ -218,6 +219,7 @@ export async function mount(container, { session }) {
               const payload = {
                 jatah_cuti_tahunan: valTahunan,
                 jatah_tahunan: valTahunan,
+                jatah_cuti_tahunan_manual: true,
                 jatah_cuti_khusus: valKhusus,
                 jatah_khusus: valKhusus,
                 jatah_cuti_akumulasi: valAkumulasi,
@@ -359,7 +361,8 @@ export async function mount(container, { session }) {
           if (emp) {
             await syncSaveEmployeeLeave(emp, { 
               jatah_cuti_tahunan: val,
-              jatah_tahunan: val
+              jatah_tahunan: val,
+              jatah_cuti_tahunan_manual: true
             });
             renderRows();
             toast(`Jatah Cuti Tahunan ${emp.nama_karyawan} diperbarui: ${val} Hari`, "success");
@@ -570,6 +573,7 @@ export async function mount(container, { session }) {
             if (jTahunan !== null) {
               payload.jatah_cuti_tahunan = jTahunan;
               payload.jatah_tahunan = jTahunan;
+              payload.jatah_cuti_tahunan_manual = true;
               hasChange = true;
             }
             if (jKhusus !== null) {
@@ -641,8 +645,11 @@ export async function mount(container, { session }) {
           }
         });
 
+        const startOfNextYear = new Date(nextYear, 0, 1);
+        const nextYearRef = new Date(nextYear, 11, 31);
+
         for (const emp of allKaryawan) {
-          let jTahunanBaru = 12;
+          let jTahunanBaru = null;
           let jKhusus = 4;
           let jAkumulasiBaru = 0;
 
@@ -654,41 +661,30 @@ export async function mount(container, { session }) {
           const sisaTahunanAktual = Math.max(jatahTahunanLama - used.Tahunan, 0);
           const totalSisaUntukCarry = adaInputManual ? toNumber(sisaLaluManual) : sisaTahunanAktual;
 
-          if (emp.tanggal_join) {
-            const join = smartParseDate(emp.tanggal_join);
-            if (join) {
-              const diffMonths = (now.getFullYear() - join.getFullYear()) * 12 + (now.getMonth() - join.getMonth());
-              const tenureYears = diffMonths / 12;
+          // Sama seperti reset di menu Cuti: karyawan yang belum genap 1 tahun
+          // atau masih bertumbuh selama tahun kuota tidak dikunci eksplisit.
+          const autoStart = getAutoJatahTahunan(emp, startOfNextYear);
+          const autoEnd = getAutoJatahTahunan(emp, nextYearRef);
+          jTahunanBaru = (autoStart === autoEnd && autoEnd >= 12) ? autoEnd : null;
 
-              if (diffMonths >= 12) {
-                if (tenureYears >= 10 || diffMonths >= 120) jTahunanBaru = 16;
-                else if (tenureYears >= 8 || diffMonths >= 96) jTahunanBaru = 14;
-                else if (tenureYears >= 6 || diffMonths >= 72) jTahunanBaru = 13;
-                else jTahunanBaru = 12;
-              } else if (diffMonths >= 3) {
-                jTahunanBaru = diffMonths;
-              } else {
-                jTahunanBaru = 0;
-              }
+          const diffMonths = monthsSinceJoin(emp, nextYearRef);
+          const tenureYears = diffMonths === null ? 0 : diffMonths / 12;
 
-              if (tenureYears >= 5 || diffMonths >= 60) {
-                jAkumulasiBaru = Math.floor(totalSisaUntukCarry * 1.0);
-              } else if (tenureYears >= 3 || diffMonths >= 36) {
-                jAkumulasiBaru = Math.floor(totalSisaUntukCarry * 0.5);
-              } else {
-                jAkumulasiBaru = 0;
-              }
+          if (diffMonths !== null) {
+            if (tenureYears >= 5 || diffMonths >= 60) {
+              jAkumulasiBaru = Math.floor(totalSisaUntukCarry * 1.0);
+            } else if (tenureYears >= 3 || diffMonths >= 36) {
+              jAkumulasiBaru = Math.floor(totalSisaUntukCarry * 0.5);
             } else {
-              jTahunanBaru = 12;
               jAkumulasiBaru = 0;
             }
           } else {
-            jTahunanBaru = 12;
             jAkumulasiBaru = 0;
           }
 
           await syncSaveEmployeeLeave(emp, {
             jatah_cuti_tahunan: jTahunanBaru, jatah_tahunan: jTahunanBaru,
+            jatah_cuti_tahunan_manual: false,
             jatah_cuti_khusus: jKhusus, jatah_khusus: jKhusus,
             jatah_cuti_akumulasi: jAkumulasiBaru, jatah_akumulasi: jAkumulasiBaru,
             sisa_cuti_tahun_lalu: null,

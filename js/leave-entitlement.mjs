@@ -75,26 +75,45 @@ export function getAutoJatahTahunan(emp = {}, refDate = new Date()) {
 }
 
 /**
+ * Apakah HRD pernah mengunci/mengedit jatah tahunan karyawan secara manual?
+ * Field eksplisit lama (`jatah_cuti_tahunan`/`jatah_tahunan`) yang berasal dari
+ * nilai default formulir (mis. 12) TIDAK dianggap manual; hanya penyimpanan
+ * manual yang menulis penanda `jatah_cuti_tahunan_manual: true`.
+ */
+export function hasManualJatahTahunan(emp = {}) {
+  if (!emp || typeof emp !== "object") return false;
+  return emp.jatah_cuti_tahunan_manual === true
+    || emp.jatah_tahunan_manual === true
+    || emp.jatah_tahunan_is_manual === true;
+}
+
+/**
  * Jatah tahunan final yang dipakai sistem.
  *
- * - Tanpa kuota eksplisit dari HRD: ikuti tabel masa kerja otomatis.
- * - Dengan kuota eksplisit: nilai HRD dihormati, TETAPI karyawan yang masih
- *   dalam masa bertumbuh (bulan kerja 4-11, belum genap 1 tahun) tetap
- *   otomatis naik +1 hari setiap bulan. Nilai eksplisit yang lebih rendah —
- *   misalnya sisa penguncian reset tahunan lama — tidak boleh menahan
- *   kenaikan tersebut, sedangkan nilai eksplisit yang lebih tinggi tetap
- *   dipakai sebagai kuota manual.
+ * - Kuota manual HRD (ditandai `jatah_cuti_tahunan_manual: true`) selalu
+ *   dihormati apa adanya, termasuk jika lebih rendah dari jatah otomatis,
+ *   agar hasil edit tidak langsung kembali ke angka lain.
+ * - Tanpa penanda manual, karyawan yang belum genap 1 tahun (bulan 0-11)
+ *   selalu mengikuti tabel masa kerja otomatis. Nilai eksplisit lama yang
+ *   tersimpan (mis. default 12 dari formulir lama) tidak boleh menahan atau
+ *   menimpa jatah bertahap.
+ * - Karyawan >= 1 tahun (atau tanpa tanggal join) tetap menghormati kuota
+ *   eksplisit yang ada; jika tidak ada, pakai jatah otomatis.
  */
 export function resolveJatahTahunan(emp = {}, explicitValue = undefined, refDate = new Date()) {
   const hasExplicit = explicitValue !== undefined && explicitValue !== null && explicitValue !== "";
   const auto = getAutoJatahTahunan(emp, refDate);
-  if (!hasExplicit) return auto;
-
-  const explicitNum = Number(explicitValue);
-  const safeExplicit = Number.isFinite(explicitNum) ? explicitNum : 0;
+  const explicitNum = hasExplicit ? Number(explicitValue) : NaN;
+  const safeExplicit = Number.isFinite(explicitNum) ? explicitNum : null;
   const months = monthsSinceJoin(emp, refDate);
-  const growing = months !== null && months > 3 && months < 12;
-  return growing ? Math.max(safeExplicit, auto) : safeExplicit;
+
+  if (hasManualJatahTahunan(emp)) {
+    return safeExplicit !== null ? safeExplicit : auto;
+  }
+
+  if (months !== null && months < 12) return auto;
+
+  return safeExplicit !== null ? safeExplicit : auto;
 }
 
 /** Klasifikasi tahap jatah untuk pesan UI: NONE | GROWING | FULL. */

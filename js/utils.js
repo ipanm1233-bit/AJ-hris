@@ -6605,7 +6605,6 @@ export function getCalculatedJatahCuti(emp, cutiRecords = null, targetYear = nul
       diffMonths = (now.getFullYear() - join.getFullYear()) * 12 + (now.getMonth() - join.getMonth());
       tenureYears = diffMonths / 12;
 
-      // Hanya gunakan kalkulasi otomatis masa kerja jika jatah tahunan TIDAK diatur secara eksplisit oleh HRD.
       // Tabel masa kerja Aturan Andela ada di js/leave-entitlement.mjs:
       // - bulan 1-3 (probation/kontrak pertama): belum berhak (0),
       // - bulan 4: langsung 3 hari, lalu +1/bulan hingga bulan 11 (10 hari),
@@ -6621,11 +6620,11 @@ export function getCalculatedJatahCuti(emp, cutiRecords = null, targetYear = nul
     jatahTahunan = 12;
   }
 
-  // Karyawan yang belum genap 1 tahun (bulan kerja 4-11) berhak atas jatah
-  // yang bertambah otomatis +1 hari setiap bulan. Kuota eksplisit yang lebih
-  // rendah — misalnya sisa penguncian reset tahunan lama — tidak boleh
-  // menahan kenaikan masa kerja. Kuota eksplisit yang lebih tinggi tetap
-  // dipakai sebagai kuota manual HRD.
+  // Karyawan belum genap 1 tahun (bulan 0-11) mengikuti aturan bertahap
+  // otomatis; nilai eksplisit lama (mis. default 12) diabaikan kecuali HRD
+  // menandai kuota manual lewat `jatah_cuti_tahunan_manual: true`. Kuota
+  // manual yang ditandai selalu dihormati apa adanya agar hasil edit tidak
+  // kembali ke angka lain.
   if (hasExplicitTahunan) {
     jatahTahunan = resolveJatahTahunan(emp, jatahTahunan, referenceDate);
   }

@@ -1287,7 +1287,7 @@ function openMorningBriefModal(session, data) {
   bodyHtml: renderMorningBriefBody(session, data),
   footerHtml: `
    <div class="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-    <p class="text-[11px] text-slate-400">Popup ini hanya dapat ditutup dengan tombol Sudah dan akan tampil lagi pada hari berikutnya.</p>
+    <p class="text-[11px] text-slate-400">Popup ini hanya dapat ditutup dengan tombol Sudah dan akan tampil lagi saat dashboard dimuat ulang.</p>
     <button type="button" id="morning-brief-done" class="shrink-0 rounded-xl bg-maroon-700 px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-maroon-800 cursor-pointer">Sudah</button>
    </div>`,
   onMount: (modal) => {

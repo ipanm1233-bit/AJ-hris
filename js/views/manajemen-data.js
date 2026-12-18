@@ -1328,7 +1328,18 @@ function downloadThisPdf() {
               updatedData[f.name] = v;
             });
 
-            if (fd.has("jatah_tahunan")) updatedData.jatah_tahunan = toNumber(fd.get("jatah_tahunan"));
+            if (fd.has("jatah_tahunan")) {
+              const submittedTahunan = toNumber(fd.get("jatah_tahunan"));
+              updatedData.jatah_tahunan = submittedTahunan;
+              updatedData.jatah_cuti_tahunan = submittedTahunan;
+              // Penanda manual hanya dipasang jika HRD benar-benar mengubah
+              // angka jatah dari yang tampil, agar nilai default formulir (12)
+              // tidak menimpa aturan bertahap karyawan yang belum 1 tahun.
+              const displayedTahunan = getEmployeeLeaveBalance(currentEmp).jatahTahunan;
+              if (Number(submittedTahunan) !== Number(displayedTahunan)) {
+                updatedData.jatah_cuti_tahunan_manual = true;
+              }
+            }
             if (fd.has("jatah_khusus")) updatedData.jatah_khusus = toNumber(fd.get("jatah_khusus"));
             if (fd.has("jatah_akumulasi")) updatedData.jatah_akumulasi = toNumber(fd.get("jatah_akumulasi"));
             if (fd.has("sisa_cuti_tahun_lalu")) updatedData.sisa_cuti_tahun_lalu = toNumber(fd.get("sisa_cuti_tahun_lalu"));

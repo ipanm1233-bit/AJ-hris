@@ -16,6 +16,7 @@ import {
   morningBriefStorageKey,
   isMorningBriefDismissed,
   markMorningBriefDismissed,
+  resetMorningBriefDismissals,
   buildTodayLeaves,
   buildCelebrations,
   buildContractsDue,
@@ -236,30 +237,42 @@ test("buildMorningBriefData: HRD hanya cuti & celebrations, HRGA memuat semuanya
   assert.equal(hrga.todos[0].title, "Kirim laporan");
 });
 
-test("penutupan popup tersimpan per pengguna dan per tanggal WIB", () => {
-  const storage = createMemoryStorage();
+test("penutupan popup tersimpan di memori per pengguna dan per tanggal WIB, reload memunculkan lagi", async () => {
+  resetMorningBriefDismissals();
   const session = { uid: "u-123", nama: "Siti HRGA", role: "HRGA" };
   const dateKey = "2026-12-18";
 
   assert.equal(morningBriefStorageKey(session), "andela_morning_brief_v2_u-123");
   assert.equal(morningBriefStorageKey({ nama: "A B" }), "andela_morning_brief_v2_a_b");
-  assert.equal(isMorningBriefDismissed(session, dateKey, storage), false);
-  assert.equal(markMorningBriefDismissed(session, dateKey, storage), true);
-  assert.equal(isMorningBriefDismissed(session, dateKey, storage), true);
-  assert.equal(isMorningBriefDismissed(session, "2026-12-19", storage), false);
-  assert.equal(isMorningBriefDismissed({ uid: "u-456" }, dateKey, storage), false);
-  assert.equal(isMorningBriefDismissed(session, "", storage), false);
-  assert.equal(markMorningBriefDismissed(session, "", storage), false);
+  assert.equal(isMorningBriefDismissed(session, dateKey), false);
+  assert.equal(markMorningBriefDismissed(session, dateKey), true);
+  assert.equal(isMorningBriefDismissed(session, dateKey), true);
+  assert.equal(isMorningBriefDismissed(session, "2026-12-19"), false);
+  assert.equal(isMorningBriefDismissed({ uid: "u-456" }, dateKey), false);
+  assert.equal(isMorningBriefDismissed(session, ""), false);
+  assert.equal(markMorningBriefDismissed(session, ""), false);
+
+  // Simulasi reload halaman: instance modul baru memiliki state memori kosong,
+  // sehingga popup morning brief muncul lagi tanpa perlu hapus localStorage.
+  const reloaded = await import(`../js/dashboard-morning-brief.mjs?reload=${Date.now()}`);
+  assert.equal(reloaded.isMorningBriefDismissed(session, dateKey), false);
+  resetMorningBriefDismissals();
 });
 
-test("penyimpanan localStorage yang gagal tidak membuat popup error", () => {
-  const brokenStorage = {
-    getItem() { throw new Error("blocked"); },
-    setItem() { throw new Error("blocked"); },
-  };
-  const session = { uid: "u-1" };
-  assert.equal(isMorningBriefDismissed(session, "2026-12-18", brokenStorage), false);
-  assert.equal(markMorningBriefDismissed(session, "2026-12-18", brokenStorage), false);
+test("status tutup popup tidak bergantung pada localStorage/sessionStorage", () => {
+  const source = fs.readFileSync("js/dashboard-morning-brief.mjs", "utf8");
+  assert.match(source, /const dismissedMorningBriefKeys = new Set\(\);/);
+  const dismissalStart = source.indexOf("function morningBriefDismissalKey");
+  const dismissalEnd = source.indexOf("export function resetMorningBriefDismissals");
+  assert.ok(dismissalStart > -1 && dismissalEnd > dismissalStart, "blok dismissal popup harus ada");
+  const dismissalSection = source.slice(dismissalStart, dismissalEnd);
+  assert.match(dismissalSection, /export function isMorningBriefDismissed\(session, dateKey\)/);
+  assert.match(dismissalSection, /export function markMorningBriefDismissed\(session, dateKey\)/);
+  assert.doesNotMatch(dismissalSection, /localStorage|sessionStorage|getItem|setItem|resolveStorage/);
+  // Pastikan panggilan popup di dashboard memakai API memori ini.
+  const dashboard = fs.readFileSync("js/views/dashboard.js", "utf8");
+  assert.match(dashboard, /isMorningBriefDismissed\(session, dateKey\)/);
+  assert.match(dashboard, /markMorningBriefDismissed\(session, data\.dateKey\)/);
 });
 
 test("modal morning brief tidak dapat ditutup lewat X, backdrop, atau Escape", () => {

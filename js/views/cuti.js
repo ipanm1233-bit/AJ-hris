@@ -503,6 +503,7 @@ export async function mount(container, { session }) {
         const existing = uniqueMap.get(key);
         if (k.jatah_cuti_tahunan !== undefined) existing.jatah_cuti_tahunan = k.jatah_cuti_tahunan;
         if (k.jatah_tahunan !== undefined) existing.jatah_tahunan = k.jatah_tahunan;
+        if (k.jatah_cuti_tahunan_manual !== undefined) existing.jatah_cuti_tahunan_manual = k.jatah_cuti_tahunan_manual;
         if (k.jatah_cuti_khusus !== undefined) existing.jatah_cuti_khusus = k.jatah_cuti_khusus;
         if (k.jatah_khusus !== undefined) existing.jatah_khusus = k.jatah_khusus;
         if (k.jatah_cuti_akumulasi !== undefined) existing.jatah_cuti_akumulasi = k.jatah_cuti_akumulasi;
@@ -773,7 +774,8 @@ export async function mount(container, { session }) {
 					if (emp) {
 						await syncSaveEmployeeLeave(emp, { 
 							jatah_cuti_tahunan: val,
-							jatah_tahunan: val
+							jatah_tahunan: val,
+							jatah_cuti_tahunan_manual: true
 						});
 					}
 					calculateBalances();
@@ -1209,6 +1211,7 @@ export async function mount(container, { session }) {
 						if (jTahunan !== null) {
 							payload.jatah_cuti_tahunan = jTahunan;
 							payload.jatah_tahunan = jTahunan;
+							payload.jatah_cuti_tahunan_manual = true;
 							hasChange = true;
 						}
 						if (jKhusus !== null) {
@@ -1348,6 +1351,7 @@ export async function mount(container, { session }) {
 
           await syncSaveEmployeeLeave(emp, {
             jatah_cuti_tahunan: jTahunanBaru, jatah_tahunan: jTahunanBaru,
+            jatah_cuti_tahunan_manual: false,
             jatah_cuti_khusus: jKhusus, jatah_khusus: jKhusus,
             jatah_cuti_akumulasi: jAkumulasiBaru, jatah_akumulasi: jAkumulasiBaru,
             sisa_cuti_tahun_lalu: null,
@@ -2466,6 +2470,7 @@ export async function mount(container, { session }) {
                 const payload = {
                   jatah_cuti_tahunan: valTahunan,
                   jatah_tahunan: valTahunan,
+                  jatah_cuti_tahunan_manual: true,
                   jatah_cuti_khusus: valKhusus,
                   jatah_khusus: valKhusus,
                   jatah_cuti_akumulasi: valAkumulasi,

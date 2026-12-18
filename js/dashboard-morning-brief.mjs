@@ -147,6 +147,12 @@ function dateKeyToDayNumber(value) {
   return Math.floor(Date.UTC(parsed.year, parsed.month - 1, parsed.day) / 86400000);
 }
 
+// Dismissal popup hanya disimpan di memori (selama halaman terbuka), bukan di
+// localStorage/sessionStorage. Dengan begitu reload dashboard selalu
+// memunculkan popup lagi untuk HRD/HRGA, dan tombol "Sudah" hanya menutupnya
+// sampai halaman dimuat ulang atau berpindah tanggal WIB.
+const dismissedMorningBriefKeys = new Set();
+
 export function morningBriefStorageKey(session = {}) {
   const raw = session?.uid || session?.username || session?.nik || session?.nama || "guest";
   const safe = String(raw).trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "_") || "guest";
@@ -162,25 +168,24 @@ function resolveStorage(storage) {
   }
 }
 
-export function isMorningBriefDismissed(session, dateKey, storage = null) {
-  const store = resolveStorage(storage);
-  if (!store || !dateKey) return false;
-  try {
-    return store.getItem(morningBriefStorageKey(session)) === dateKey;
-  } catch {
-    return false;
-  }
+function morningBriefDismissalKey(session, dateKey) {
+  return `${morningBriefStorageKey(session)}|${dateKey}`;
 }
 
-export function markMorningBriefDismissed(session, dateKey, storage = null) {
-  const store = resolveStorage(storage);
-  if (!store || !dateKey) return false;
-  try {
-    store.setItem(morningBriefStorageKey(session), dateKey);
-    return true;
-  } catch {
-    return false;
-  }
+export function isMorningBriefDismissed(session, dateKey) {
+  if (!dateKey) return false;
+  return dismissedMorningBriefKeys.has(morningBriefDismissalKey(session, dateKey));
+}
+
+export function markMorningBriefDismissed(session, dateKey) {
+  if (!dateKey) return false;
+  dismissedMorningBriefKeys.add(morningBriefDismissalKey(session, dateKey));
+  return true;
+}
+
+/** Hanya untuk pengujian: bersihkan status tutup popup di memori. */
+export function resetMorningBriefDismissals() {
+  dismissedMorningBriefKeys.clear();
 }
 
 function isEmployeeActive(employee = {}) {

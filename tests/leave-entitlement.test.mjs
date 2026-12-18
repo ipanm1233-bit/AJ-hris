@@ -6,6 +6,7 @@ import {
   monthsSinceJoin,
   getAutoJatahTahunan,
   resolveJatahTahunan,
+  hasManualJatahTahunan,
   describeAnnualLeaveTier
 } from "../js/leave-entitlement.mjs";
 
@@ -73,24 +74,34 @@ test("describeAnnualLeaveTier mengklasifikasikan NONE / GROWING / FULL", () => {
   assert.equal(describeAnnualLeaveTier(empAt(6, { status_karyawan: "KARTAP" }), REF).tier, "FULL");
 });
 
-test("jatah karyawan belum setahun tetap naik otomatis walau ada kuota terkunci", () => {
+test("jatah karyawan belum setahun mengikuti aturan bertahap; kuota lama tidak menahan", () => {
   // Bulan ke-6 -> auto 5 hari.
   const growing = empAt(6);
+  const probation = empAt(2);
   assert.equal(getAutoJatahTahunan(growing, REF), 5);
 
-  // Kuota lama yang terkunci lebih rendah (sisa reset tahunan lama) tidak
-  // boleh menahan kenaikan masa kerja.
+  // Nilai eksplisit lama (mis. default 12) tanpa penanda manual diabaikan:
+  // karyawan < 1 tahun selalu mengikuti jatah bertahap otomatis.
+  assert.equal(resolveJatahTahunan(growing, 12, REF), 5);
   assert.equal(resolveJatahTahunan(growing, 3, REF), 5);
-  assert.equal(resolveJatahTahunan(growing, "3", REF), 5);
-
-  // Kuota manual HRD yang lebih tinggi tetap dipakai.
-  assert.equal(resolveJatahTahunan(growing, 8, REF), 8);
+  assert.equal(resolveJatahTahunan(growing, "8", REF), 5);
+  assert.equal(resolveJatahTahunan(probation, 12, REF), 0);
 
   // Tanpa kuota eksplisit -> murni otomatis.
   assert.equal(resolveJatahTahunan(growing, null, REF), 5);
   assert.equal(resolveJatahTahunan(growing, "", REF), 5);
 
-  // Sudah genap 1 tahun: kuota eksplisit dihormati (mis. penyesuaian HRD).
+  // Kuota manual HRD (ditandai) selalu dihormati apa adanya: bisa lebih tinggi
+  // maupun lebih rendah dari auto, dan tidak kembali ke 12 / nilai auto.
+  const manual = empAt(6, { jatah_cuti_tahunan_manual: true });
+  assert.equal(hasManualJatahTahunan(growing), false);
+  assert.equal(hasManualJatahTahunan(manual), true);
+  assert.equal(resolveJatahTahunan(manual, 12, REF), 12);
+  assert.equal(resolveJatahTahunan(manual, 8, REF), 8);
+  assert.equal(resolveJatahTahunan(manual, 2, REF), 2);
+  assert.equal(resolveJatahTahunan(manual, null, REF), 5);
+
+  // Sudah genap 1 tahun: kuota eksplisit tetap dihormati (mis. penyesuaian HRD).
   const full = empAt(12);
   assert.equal(resolveJatahTahunan(full, 10, REF), 10);
   assert.equal(resolveJatahTahunan(full, null, REF), 12);
@@ -147,5 +158,24 @@ test("tahun kuota cuti mengikuti tahun tanggal cuti, bukan tahun input", () => {
   assert.ok(
     cuti.includes("jTahunanBaru = (autoStart === autoEnd && autoEnd >= 12) ? autoEnd : null"),
     "reset tidak boleh mengunci jatah karyawan yang belum genap 1 tahun / masih bertumbuh"
+  );
+  assert.ok(
+    cuti.includes("jatah_cuti_tahunan_manual: true"),
+    "edit manual jatah tahunan wajib menandai kuota manual agar tidak tertimpa aturan otomatis"
+  );
+  assert.ok(
+    cuti.includes("jatah_cuti_tahunan_manual: false"),
+    "reset tahunan wajib melepas penanda manual agar jatah bertahap kembali otomatis"
+  );
+
+  const manajemenCuti = readFileSync(new URL("../js/views/manajemen-cuti.js", import.meta.url), "utf-8");
+  assert.ok(manajemenCuti.includes("jatah_cuti_tahunan_manual: true"), "edit jatah di manajemen cuti wajib menandai manual");
+  assert.ok(manajemenCuti.includes("jatah_cuti_tahunan_manual: false"), "reset di manajemen cuti wajib melepas penanda manual");
+  assert.ok(manajemenCuti.includes("getAutoJatahTahunan"), "reset di manajemen cuti wajib memakai tabel masa kerja otomatis");
+
+  const manajemenData = readFileSync(new URL("../js/views/manajemen-data.js", import.meta.url), "utf-8");
+  assert.ok(
+    manajemenData.includes("updatedData.jatah_cuti_tahunan_manual = true"),
+    "edit jatah manual di form karyawan wajib menandai kuota manual hanya saat angkanya diubah"
   );
 });
