@@ -3,10 +3,11 @@ import { fsGetAll, fsAdd, fsUpdate, fsDelete, toast, escapeHtml, openInviteEmplo
 import { renderCrudModule, emptyState } from "../components.js";
 import { MENU_CONFIG, PERMISSION_CATALOG, ROLE_PERMISSIONS_PRESETS, DEFAULT_EMPLOYEE_MENU_IDS, loadPermissionOverrides, hasPermission } from "../auth.js";
 import { authFetch } from "../api-client.js";
-import { isFounderKey, isFounderRecord, FOUNDER_PROTECTED_MESSAGE } from "../founder-policy.mjs";
+import { isFounderKey, isFounderRecord, isFounderSession, FOUNDER_PROTECTED_MESSAGE } from "../founder-policy.mjs";
 
 export async function mount(container, { session }) {
-	const isHrd = ["HRD", "HRGA"].includes(session.role);
+	// Manajemen Pengguna untuk HRD, HRGA, SUPERADMIN, dan akun founder.
+	const isHrd = ["HRD", "HRGA"].includes(session.role) || ["SUPERADMIN"].includes(session.role) || isFounderSession(session);
 	const tabBtnUsers = container.querySelector("#tab-btn-users");
 	if (tabBtnUsers) tabBtnUsers.classList.toggle("hidden", !isHrd);
 	const stPanelUsers = container.querySelector("#st-panel-users");
@@ -414,6 +415,12 @@ async function setupRbacMenuTab(container, users, allUsers = [], allKaryawan = [
   const key = u.username || u.id;
   return `<option value="${escapeHtml(key)}">${escapeHtml(u.nama)} (${u.username || u.role}) - ${u.posisi || u.role}</option>`;
  }).join("");
+ // Jangan mendarat di akun founder yang sengaja terkunci; pilih pengguna
+ // lain yang hak aksesnya bisa diatur.
+ if (isSelectedFounder()) {
+  const firstEditable = users.find(u => !isFounderUser(u, u.username || u.id));
+  if (firstEditable) select.value = firstEditable.username || firstEditable.id;
+ }
 
  const categoryColorMap = {
   "Menu Utama": "border-blue-200 bg-blue-50/50 text-blue-800",
@@ -975,6 +982,10 @@ async function setupRbacFormTab(container, users, allUsers = [], allKaryawan = [
   const key = select.value;
   return isFounderUser(findUserByKey(key), key);
  };
+ if (isSelectedFounder()) {
+  const firstEditable = users.find(u => !isFounderUser(u, u.username || u.id));
+  if (firstEditable) select.value = firstEditable.username || firstEditable.id;
+ }
  const applyFormFounderLock = (locked) => {
   grid.querySelectorAll("[data-form]").forEach(cb => { cb.disabled = locked; });
   const saveBtn = container.querySelector("#rbac-form-save");

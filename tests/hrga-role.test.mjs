@@ -211,6 +211,18 @@ test("HRGA diselaraskan di komponen, pencarian, scope, dan akses server lintas c
   assert.ok(trainingAccess.includes("const HRD = ['HRD', 'HRGA', 'SUPERADMIN'];"));
 });
 
+test("SUPERADMIN/founder dapat mengelola pengguna dan hak akses menu sistem", () => {
+  const pengaturan = read("../js/views/pengaturan.js");
+  assert.ok(pengaturan.includes('const isHrd = ["HRD", "HRGA"].includes(session.role) || ["SUPERADMIN"].includes(session.role) || isFounderSession(session);'));
+  assert.match(pengaturan, /if \(isSelectedFounder\(\)\) \{\r?\n  const firstEditable = users\.find\(u => !isFounderUser\(u, u\.username \|\| u\.id\)\);\r?\n  if \(firstEditable\) select\.value = firstEditable\.username \|\| firstEditable\.id;\r?\n \}/);
+
+  const auth = read("../js/auth.js");
+  assert.ok(auth.includes('if (["HRD", "HRGA"].includes(session.role.toUpperCase()) || session.role.toUpperCase() === "SUPERADMIN") return true;'));
+
+  const approval = read("../js/views/approval.js");
+  assert.ok(approval.includes('const isHrd = ["HRD", "HRGA"].includes(session.role) || session.role === "SUPERADMIN";'));
+});
+
 test("asset version dinaikkan agar modul baru tidak tertahan cache", () => {
   const app = read("../js/app.js");
   const index = read("../index.html");

@@ -1328,7 +1328,7 @@ export async function canAccessForm(formConfig, session) {
  if (allowedUsers.includes("ALL")) return true;
  if (allowedUsers.some(u => u.trim().toUpperCase() === session.nama.toUpperCase())) return true;
  if (allowedRules.includes(session.role.toUpperCase())) return true;
- if (["HRD", "HRGA"].includes(session.role.toUpperCase())) return true; // HRD selalu bisa lihat semua form
+ if (["HRD", "HRGA"].includes(session.role.toUpperCase()) || session.role.toUpperCase() === "SUPERADMIN") return true; // HRD/HRGA/Superadmin selalu bisa lihat semua form
  return false;
 }
 

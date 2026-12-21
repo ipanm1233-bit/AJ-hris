@@ -280,7 +280,7 @@ async function sendManualApprovalNotification(row, session, button) {
 
 function showDetail(row, session) {
  const detail = row.detail || {};
- const isHrd = ["HRD", "HRGA"].includes(session.role);
+ const isHrd = ["HRD", "HRGA"].includes(session.role) || session.role === "SUPERADMIN";
  const isKlaimBensin = row.form_id === "F-KLAIM-BENSIN" || (row.nama_form || "").toLowerCase().includes("bensin");
  const isPending = row.status_final === "MENUNGGU";
  const canEdit = isHrd && isKlaimBensin && isPending;
