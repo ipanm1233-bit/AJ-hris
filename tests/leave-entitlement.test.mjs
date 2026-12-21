@@ -9,6 +9,7 @@ import {
   hasManualJatahTahunan,
   describeAnnualLeaveTier
 } from "../js/leave-entitlement.mjs";
+import { resolveLeaveQuotaContext } from "../js/leave-quota-context.mjs";
 
 const REF = new Date(2026, 9, 17); // 17 Oktober 2026 (tanggal tetap agar tes deterministik)
 
@@ -178,4 +179,46 @@ test("tahun kuota cuti mengikuti tahun tanggal cuti, bukan tahun input", () => {
     manajemenData.includes("updatedData.jatah_cuti_tahunan_manual = true"),
     "edit jatah manual di form karyawan wajib menandai kuota manual hanya saat angkanya diubah"
   );
+});
+
+test("konteks kuota cuti per tab: Input ikut tanggal cuti, Riwayat/Edit ikut tahun hari ini", () => {
+  const now = new Date(2026, 11, 21); // 21 Desember 2026
+  const leave2027 = new Date(2027, 0, 5); // cuti 5 Januari 2027
+
+  const inputCtx = resolveLeaveQuotaContext({ activeTab: "input", leaveDate: leave2027, now });
+  assert.equal(inputCtx.targetYear, 2027, "tab Input wajib memakai tahun tanggal cuti");
+  assert.equal(inputCtx.refDate, leave2027, "masa kerja tab Input mengikuti tanggal cuti");
+
+  const riwayatCtx = resolveLeaveQuotaContext({ activeTab: "riwayat", leaveDate: leave2027, now });
+  assert.equal(riwayatCtx.targetYear, 2026, "tab Riwayat wajib memakai tahun hari ini, bukan tahun cuti yang diinput");
+  assert.equal(riwayatCtx.refDate, now, "tab Riwayat memakai tanggal pengecekan");
+
+  const editCtx = resolveLeaveQuotaContext({ activeTab: "edit", leaveDate: leave2027, now });
+  assert.equal(editCtx.targetYear, 2026, "tab Edit Jatah wajib memakai tahun hari ini");
+  assert.equal(editCtx.refDate, now);
+
+  const inputNoDate = resolveLeaveQuotaContext({ activeTab: "input", leaveDate: null, now });
+  assert.equal(inputNoDate.targetYear, 2026, "tanpa tanggal cuti, kuota memakai tahun hari ini");
+  assert.equal(inputNoDate.refDate, now);
+});
+
+test("modal cuti menghitung ulang ringkasan saldo sesuai tab aktif", () => {
+  const cuti = readFileSync(new URL("../js/views/cuti.js", import.meta.url), "utf-8");
+  assert.ok(
+    cuti.includes('import { resolveLeaveQuotaContext } from "../leave-quota-context.mjs";'),
+    "modal cuti wajib memakai helper konteks kuota per tab"
+  );
+  assert.ok(cuti.includes('let activeTab = canManage ? "input" : "riwayat";'), "tab aktif wajib dilacak");
+  assert.ok(cuti.includes("if (activeTab === \"input\") {"), "perhitungan saldo wajib membedakan tab Input");
+  assert.ok(cuti.includes("sisa = getSisa(k, ctx.targetYear, ctx.refDate);"), "tab Riwayat/Edit wajib memakai konteks tahun hari ini");
+  assert.ok(cuti.includes('id="modal-stat-tahun"'), "ringkasan saldo wajib menampilkan penanda tahun kuota");
+
+  const switchStart = cuti.indexOf("const switchTab = (tab) => {");
+  assert.ok(switchStart > -1, "switchTab harus ada");
+  const switchBlock = cuti.slice(switchStart, switchStart + 3500);
+  assert.ok(switchBlock.includes("activeTab = tab === \"riwayat\""), "switchTab wajib memperbarui tab aktif");
+  assert.ok(switchBlock.includes("refreshSisa();"), "switchTab wajib menghitung ulang saldo");
+  assert.ok(switchBlock.includes("syncModalStats();"), "switchTab wajib memperbarui ringkasan saldo di layar");
+  assert.ok(switchBlock.includes("syncQuotaYearLabel();"), "switchTab wajib memperbarui label tahun kuota");
+  assert.ok(cuti.includes('switchTab("riwayat");'), "setelah simpan cuti modal tetap beralih ke Riwayat");
 });

@@ -21,6 +21,7 @@ import {
 } from "../maternity-leave.mjs";
 import { leaveInputDate, leaveInputDisplay, matchesLeaveExportPeriod } from "../leave-export.mjs";
 import { getAutoJatahTahunan, monthsSinceJoin } from "../leave-entitlement.mjs";
+import { resolveLeaveQuotaContext } from "../leave-quota-context.mjs";
 import { resolveLeaveBranchScope, filterEmployeesForLeaveBranch, filterLeaveRowsForBranch, filterLeaveRowsForEmployees, filterActiveLeaveEmployees } from "../leave-scope.mjs";
 import { leaveApprovalSelectHtml } from "../leave-approval-ui.js";
 import { applyMasterCutiApprovalStatus } from "../leave-approval-service.js";
@@ -2028,6 +2029,10 @@ export async function mount(container, { session }) {
         </div>
 
         <!-- RINCIAN SALDO CUTI: SALDO AWAL, TERPAKAI & SISA SALDO -->
+        <div class="flex items-center justify-between gap-2 mb-2 px-1">
+          <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Rincian Saldo Cuti</span>
+          <span id="modal-stat-tahun" class="text-[10px] font-black text-maroon-800 bg-maroon-50 border border-maroon-200 rounded-md px-2 py-0.5">Tahun ${new Date().getFullYear()} (berjalan)</span>
+        </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3 bg-slate-50 rounded-xl border border-slate-200 mb-4">
           <!-- Tahunan -->
           <div class="bg-white p-2.5 rounded-lg border border-blue-100 shadow-xs flex flex-col justify-between">
@@ -2366,8 +2371,11 @@ export async function mount(container, { session }) {
         const pnlEditJatah = m.querySelector("#panel-edit-jatah");
         const btnSimpan = m.querySelector("#btn-modal-simpan");
         const btnQuickEdit = m.querySelector("#btn-quick-switch-edit-jatah");
+        // Tab Input memakai tahun tanggal cuti; Riwayat/Edit memakai tahun hari ini.
+        let activeTab = canManage ? "input" : "riwayat";
 
         const switchTab = (tab) => {
+          activeTab = tab === "riwayat" ? "riwayat" : (tab === "edit" ? "edit" : "input");
           if (tab === "riwayat") {
             if (tabRiwayat) tabRiwayat.className = "px-4 py-2 text-sm font-bold text-maroon-700 border-b-2 border-maroon-700 transition";
             if (tabInput) tabInput.className = "px-4 py-2 text-sm font-medium text-slate-500 border-b-2 border-transparent hover:text-slate-700 transition";
@@ -2393,6 +2401,10 @@ export async function mount(container, { session }) {
             if (pnlEditJatah) pnlEditJatah.classList.add("hidden");
             if (btnSimpan) btnSimpan.classList.remove("hidden");
           }
+          // Ringkasan saldo di atas tab selalu dihitung ulang sesuai konteks tab aktif.
+          refreshSisa();
+          syncModalStats();
+          syncQuotaYearLabel();
         };
 
         if (tabInput && tabRiwayat) {
@@ -2404,12 +2416,6 @@ export async function mount(container, { session }) {
         }
         if (btnQuickEdit) {
           btnQuickEdit.onclick = () => switchTab("edit");
-        }
-
-        if (options && options.defaultTab === "riwayat") {
-          switchTab("riwayat");
-        } else if (options && options.defaultTab === "edit") {
-          switchTab("edit");
         }
 
         // Wiring Edit Jatah Manual Form
@@ -2544,6 +2550,7 @@ export async function mount(container, { session }) {
         const wrapKuotaTahun = m.querySelector("#wrap-kuota-tahun");
         const txtKuotaTahun = m.querySelector("#txt-kuota-tahun");
         const modalStatEls = {
+          tahun: m.querySelector("#modal-stat-tahun"),
           awalTahunan: m.querySelector("#modal-stat-awal-tahunan"),
           sisaTahunan: m.querySelector("#modal-stat-sisa-tahunan"),
           usedTahunan: m.querySelector("#modal-stat-used-tahunan"),
@@ -2555,24 +2562,37 @@ export async function mount(container, { session }) {
           usedAkumulasi: m.querySelector("#modal-stat-used-akumulasi")
         };
 
-        // Tahun kuota mengikuti tanggal mulai cuti, bukan tahun saat HRD menginput.
-        // Cuti Januari 2027 yang diinput Desember 2026 memotong kuota 2027.
+        // Tahun kuota mengikuti konteks tab:
+        // - Tab Input: tahun tanggal mulai cuti (mis. Januari 2027 -> kuota 2027).
+        // - Tab Riwayat/Edit & mode lihat: tahun hari ini saat dicek (Des 2026 -> 2026).
         const leaveReferenceDate = () => {
           const raw = inMulai?.value;
           if (!raw) return null;
           const parsed = smartParseDate(raw) || new Date(raw);
           return parsed && !isNaN(parsed.getTime()) ? parsed : null;
         };
-        const currentQuotaYear = () => {
-          const d = leaveReferenceDate();
-          return d ? d.getFullYear() : new Date().getFullYear();
-        };
+        const currentQuotaContext = () => resolveLeaveQuotaContext({
+          activeTab,
+          leaveDate: leaveReferenceDate(),
+          now: new Date()
+        });
+        const currentQuotaYear = () => currentQuotaContext().targetYear;
         const refreshSisa = () => {
           const d = leaveReferenceDate();
-          sisa = getSisa(k, currentQuotaYear(), d ? inMulai.value : null);
+          if (activeTab === "input") {
+            sisa = getSisa(k, currentQuotaYear(), d ? inMulai.value : null);
+          } else {
+            const ctx = currentQuotaContext();
+            sisa = getSisa(k, ctx.targetYear, ctx.refDate);
+          }
           return sisa;
         };
         const syncModalStats = () => {
+          const year = currentQuotaContext().targetYear;
+          if (modalStatEls.tahun) {
+            const suffix = year === new Date().getFullYear() ? " (berjalan)" : " (tanggal cuti)";
+            modalStatEls.tahun.textContent = `Tahun ${year}${suffix}`;
+          }
           if (modalStatEls.awalTahunan) modalStatEls.awalTahunan.textContent = sisa.jatahTahunan;
           if (modalStatEls.sisaTahunan) modalStatEls.sisaTahunan.textContent = sisa.Tahunan;
           if (modalStatEls.usedTahunan) modalStatEls.usedTahunan.textContent = `${sisa.used.Tahunan} Hari`;
@@ -2596,6 +2616,13 @@ export async function mount(container, { session }) {
           wrapKuotaTahun.classList.remove("hidden");
           wrapKuotaTahun.classList.add("flex");
         };
+
+        // Pilih tab awal setelah fungsi refresh saldo siap (menghindari TDZ).
+        if (options && options.defaultTab === "riwayat") {
+          switchTab("riwayat");
+        } else if (options && options.defaultTab === "edit") {
+          switchTab("edit");
+        }
 
         // Durasi diambil dari pilihan pengguna. Jenis cuti hanya menentukan
         // kategori pemotongan saldo, bukan lagi memaksa durasi 1 hari.
@@ -3009,6 +3036,7 @@ export async function mount(container, { session }) {
 
               calculateBalances();
               sisa = getSisa(k, quotaYear, tglAwal);
+              const sisaForSavedLeave = sisa;
 
               renderCards(allKaryawan);
               renderTable(allKaryawan);
@@ -3041,7 +3069,7 @@ export async function mount(container, { session }) {
 
               pdfData.id = newId;
               if (shouldPrintForm) {
-                await generatePdfAndNotify(k, pdfData, sisa, {
+                await generatePdfAndNotify(k, pdfData, sisaForSavedLeave, {
                   recordSubmission: false,
                   publishDocument: true,
                   cetakForm: true,
