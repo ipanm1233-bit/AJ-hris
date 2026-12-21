@@ -98,6 +98,31 @@ export function resolveQuickActions(config, allowedRoutes) {
 }
 
 /**
+ * Entri menu Akses Cepat "(+)": To-Do List (bila role berhak) selalu di atas,
+ * diikuti item akses cepat yang boleh diakses pengguna.
+ */
+export function resolveQuickActionEntries(config, allowedRoutes, {
+  todoEnabled = false,
+  activeTodoCount = 0,
+} = {}) {
+  const countValue = Number(activeTodoCount);
+  const activeCount = Number.isFinite(countValue) ? Math.max(0, Math.floor(countValue)) : 0;
+  const todoEntries = todoEnabled
+    ? [{
+        type: "todo",
+        id: "todo-list",
+        label: "To-Do List",
+        icon: "clock",
+        activeCount,
+      }]
+    : [];
+  return [
+    ...todoEntries,
+    ...resolveQuickActions(config, allowedRoutes).map(item => ({ type: "route", ...item })),
+  ];
+}
+
+/**
  * Tombol + hanya untuk tampilan web biasa. Saat aplikasi dibuka sebagai PWA
  * (standalone) atau fullscreen, tombol disembunyikan agar tidak menutupi UI.
  */

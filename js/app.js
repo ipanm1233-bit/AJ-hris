@@ -22,7 +22,7 @@ import { auth } from "./firebase-config.js";
 
 // Ubah versi ini setiap ada perubahan struktur view agar browser tidak
 // mencampur HTML terbaru dengan modul JavaScript lama dari cache.
-const APP_ASSET_VERSION = "20261221-morning-brief-superadmin-afirmasi-atas-v59";
+const APP_ASSET_VERSION = "20261221-todo-quick-access-floating-reminder-v60";
 const viewContainer = document.getElementById("view-container");
 let currentUnmount = null;
 let currentRoute = null;
@@ -529,7 +529,7 @@ async function renderShellForUser(session) {
  }
 
  const menus = await computeVisibleMenus(session);
- mountQuickActions({ menus }).catch(error => {
+ mountQuickActions({ menus, session }).catch(error => {
   console.warn("[app] Gagal memasang akses cepat:", error.message);
  });
  const shellSignature = JSON.stringify({
@@ -1085,13 +1085,31 @@ async function checkUnreadNotifications(session) {
  * PENGINGAT TO-DO MORNING BRIEF (HRGA) â€” cek berkala selama aplikasi terbuka
  * ------------------------------------------------------------------- */
 let morningBriefReminderTimer = null;
+let morningBriefReminderBootTimer = null;
 let morningBriefReminderBusy = false;
+let morningBriefReminderKey = "";
+let morningBriefReminderSession = null;
+let morningBriefReminderListenersBound = false;
+
+function waitAtMost(promise, ms) {
+ return new Promise(resolve => {
+  let settled = false;
+  const finish = value => {
+   if (settled) return;
+   settled = true;
+   clearTimeout(timer);
+   resolve(value);
+  };
+  const timer = setTimeout(() => finish(null), ms);
+  Promise.resolve(promise).then(finish, () => finish(null));
+ });
+}
 
 async function showTodoDeviceNotification(notification) {
  if (typeof window === "undefined") return false;
  try {
   if ("serviceWorker" in navigator) {
-   const registration = await navigator.serviceWorker.ready.catch(() => null);
+   const registration = await waitAtMost(navigator.serviceWorker.ready, 1500);
    if (registration && typeof registration.showNotification === "function") {
     await registration.showNotification(notification.title, {
      body: notification.body,
@@ -1128,6 +1146,8 @@ async function showTodoDeviceNotification(notification) {
 
 async function checkMorningBriefTodoReminders(session) {
  if (!session || morningBriefReminderBusy) return;
+ const expectedKey = morningBriefReminderKey;
+ if (!expectedKey) return;
  const sections = getMorningBriefSections(session.role);
  if (!sections.includes("todos")) return;
  const uid = String(session.uid || "").trim();
@@ -1135,10 +1155,12 @@ async function checkMorningBriefTodoReminders(session) {
  morningBriefReminderBusy = true;
  try {
   const snap = await getDocs(query(collection(db, COL.MORNING_BRIEF_TODOS), where("uid", "==", uid)));
+  if (morningBriefReminderKey !== expectedKey) return;
   const todos = snap.docs.map(item => ({ ...item.data(), id: item.id, _docId: item.id }));
   const now = new Date();
   const candidates = buildTodoReminderCandidates(todos, now, { session });
   for (const candidate of candidates) {
+   if (morningBriefReminderKey !== expectedKey) return;
    const payload = buildTodoReminderNotification(candidate.todo, now);
    const shown = await showTodoDeviceNotification(payload);
    if (!shown) {
@@ -1153,16 +1175,51 @@ async function checkMorningBriefTodoReminders(session) {
  }
 }
 
+function stopMorningBriefReminderScheduler() {
+ if (morningBriefReminderBootTimer) {
+  clearTimeout(morningBriefReminderBootTimer);
+  morningBriefReminderBootTimer = null;
+ }
+ if (morningBriefReminderTimer) {
+  clearInterval(morningBriefReminderTimer);
+  morningBriefReminderTimer = null;
+ }
+ morningBriefReminderKey = "";
+ morningBriefReminderSession = null;
+}
+
+function bindMorningBriefReminderListeners() {
+ if (morningBriefReminderListenersBound) return;
+ morningBriefReminderListenersBound = true;
+ document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") checkMorningBriefTodoReminders(morningBriefReminderSession);
+ });
+ window.addEventListener("focus", () => checkMorningBriefTodoReminders(morningBriefReminderSession));
+}
+
 function startMorningBriefReminderScheduler(session) {
  const sections = getMorningBriefSections(session?.role);
- if (!sections.includes("todos")) return;
- if (morningBriefReminderTimer) clearInterval(morningBriefReminderTimer);
- setTimeout(() => checkMorningBriefTodoReminders(session), 4000);
- morningBriefReminderTimer = setInterval(() => checkMorningBriefTodoReminders(session), 30000);
- document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") checkMorningBriefTodoReminders(session);
- });
- window.addEventListener("focus", () => checkMorningBriefTodoReminders(session));
+ const uid = String(session?.uid || "").trim();
+ if (!sections.includes("todos") || !uid) {
+  stopMorningBriefReminderScheduler();
+  return;
+ }
+ const key = `${uid}|${String(session?.role || "").trim().toUpperCase()}`;
+ if (morningBriefReminderKey === key && morningBriefReminderTimer) {
+  morningBriefReminderSession = session;
+  return;
+ }
+ stopMorningBriefReminderScheduler();
+ morningBriefReminderKey = key;
+ morningBriefReminderSession = session;
+ bindMorningBriefReminderListeners();
+ morningBriefReminderBootTimer = setTimeout(() => {
+  morningBriefReminderBootTimer = null;
+  checkMorningBriefTodoReminders(morningBriefReminderSession);
+ }, 4000);
+ morningBriefReminderTimer = setInterval(() => {
+  checkMorningBriefTodoReminders(morningBriefReminderSession);
+ }, 30000);
 }
 
 function startClock() {

@@ -1189,6 +1189,7 @@ function bindMorningBriefTodoForm(modal, session, data) {
    }
    resetForm();
    rerender();
+   try { window.dispatchEvent(new CustomEvent("aj:morning-brief-todos-updated")); } catch (_) {}
   } catch (error) {
    console.error("Gagal menyimpan to-do:", error);
    toast("Gagal menyimpan to-do: " + (error?.message || "kesalahan tidak diketahui"), "error");
@@ -1228,11 +1229,13 @@ function bindMorningBriefTodoForm(modal, session, data) {
      : todo);
     if (nextDone && editingId === id) resetForm();
     rerender();
+    try { window.dispatchEvent(new CustomEvent("aj:morning-brief-todos-updated")); } catch (_) {}
    } else if (action === "delete") {
     await fsDelete(COL.MORNING_BRIEF_TODOS, id);
     todos = todos.filter(todo => todo.id !== id);
     if (editingId === id) resetForm();
     rerender();
+    try { window.dispatchEvent(new CustomEvent("aj:morning-brief-todos-updated")); } catch (_) {}
    }
   } catch (error) {
    console.error("Gagal memperbarui to-do:", error);

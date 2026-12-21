@@ -12,8 +12,9 @@ import {
   ALWAYS_ALLOWED_QUICK_ROUTES,
   isStandaloneWebApp,
   quickActionHref,
-  resolveQuickActions
+  resolveQuickActionEntries
 } from "./quick-actions.mjs";
+import { canUseTodoList, createTodoWidget, openTodoManager } from "./morning-brief-todos.js";
 
 const ROOT_ID = "quick-action-root";
 const PANEL_ID = "quick-action-panel";
@@ -24,7 +25,11 @@ const state = {
   config: undefined,
   allowedRoutes: null,
   loading: null,
-  bound: false
+  bound: false,
+  session: null,
+  todoWidget: null,
+  todoSessionKey: "",
+  activeTodoCount: 0
 };
 
 function buildRoot() {
@@ -54,6 +59,7 @@ function setOpen(root, open) {
   if (!panel || !fab) return;
   panel.classList.toggle("hidden", !open);
   fab.classList.toggle("is-open", open);
+  root.classList.toggle("qa-open", open);
   fab.setAttribute("aria-expanded", open ? "true" : "false");
 }
 
@@ -62,27 +68,84 @@ function isOpen(root) {
   return Boolean(panel && !panel.classList.contains("hidden"));
 }
 
+function updateTodoBadge(root) {
+  const badge = root.querySelector("#qa-todo-count");
+  if (!badge) return;
+  const count = Math.max(0, Number(state.activeTodoCount) || 0);
+  badge.textContent = String(count);
+  badge.classList.toggle("hidden", count <= 0);
+}
+
+function todoSessionKey(session) {
+  return String(session?.uid || session?.username || session?.nama || "");
+}
+
 function renderItems(root) {
   const list = root.querySelector(`#${ITEMS_ID}`);
   if (!list) return;
-  const items = resolveQuickActions(state.config, state.allowedRoutes);
-  if (!items.length) {
+  const todoEnabled = canUseTodoList(state.session);
+  const entries = resolveQuickActionEntries(state.config, state.allowedRoutes, {
+    todoEnabled,
+    activeTodoCount: state.activeTodoCount
+  });
+  if (!entries.length) {
     root.classList.add("hidden");
     setOpen(root, false);
     list.innerHTML = "";
     return;
   }
 
-  list.innerHTML = items.map(item => {
-    const href = quickActionHref(item.route);
+  list.innerHTML = entries.map(entry => {
+    if (entry.type === "todo") {
+      return `
+      <button type="button" class="qa-item qa-todo-item" role="menuitem" data-qa-todo="1" title="Kelola to-do list pribadi">
+        ${icon(entry.icon || "clock", "w-4 h-4 shrink-0")}
+        <span class="qa-todo-label">${escapeHtml(entry.label)}</span>
+        <span id="qa-todo-count" class="qa-todo-badge${entry.activeCount > 0 ? "" : " hidden"}">${entry.activeCount}</span>
+      </button>`;
+    }
+    const href = quickActionHref(entry.route);
     if (!href) return "";
     return `
-      <a class="qa-item" role="menuitem" href="${escapeHtml(href)}" data-qa-route="${escapeHtml(item.route)}">
-        ${icon(item.icon || "doc-plus", "w-4 h-4 shrink-0")}
-        <span>${escapeHtml(item.label)}</span>
+      <a class="qa-item" role="menuitem" href="${escapeHtml(href)}" data-qa-route="${escapeHtml(entry.route)}">
+        ${icon(entry.icon || "doc-plus", "w-4 h-4 shrink-0")}
+        <span>${escapeHtml(entry.label)}</span>
       </a>`;
   }).join("");
   root.classList.remove("hidden");
+  updateTodoBadge(root);
+}
+
+function mountTodoWidget(root) {
+  if (!canUseTodoList(state.session)) {
+    state.todoWidget?.destroy?.();
+    state.todoWidget = null;
+    state.todoSessionKey = "";
+    state.activeTodoCount = 0;
+    return;
+  }
+  const key = todoSessionKey(state.session);
+  if (state.todoWidget && state.todoWidget.element?.isConnected && state.todoSessionKey === key) {
+    state.todoWidget.refresh();
+    return;
+  }
+  state.todoWidget?.destroy?.();
+  const panel = root.querySelector(`#${PANEL_ID}`);
+  state.todoSessionKey = key;
+  state.activeTodoCount = 0;
+  state.todoWidget = createTodoWidget({
+    session: state.session,
+    container: root,
+    beforeElement: panel,
+    onOpenManager: options => openTodoManager(state.session, options).catch(error => {
+      console.warn("[quick-actions] Gagal membuka to-do:", error.message);
+    }),
+    onActiveCount: count => {
+      state.activeTodoCount = count;
+      updateTodoBadge(root);
+    }
+  });
+  state.todoWidget.refresh();
 }
 
 function bindEvents(root) {
@@ -106,6 +169,14 @@ function bindEvents(root) {
   }
 
   root.addEventListener("click", event => {
+    if (event.target.closest("[data-qa-todo]")) {
+      event.preventDefault();
+      setOpen(root, false);
+      openTodoManager(state.session).catch(error => {
+        console.warn("[quick-actions] Gagal membuka to-do:", error.message);
+      });
+      return;
+    }
     if (event.target.closest(".qa-item")) setOpen(root, false);
   });
 
@@ -148,8 +219,10 @@ async function loadConfig(force = false) {
   return state.loading;
 }
 
-export async function mountQuickActions({ menus } = {}) {
+export async function mountQuickActions({ menus, session = null } = {}) {
   if (isStandaloneWebApp()) {
+    state.todoWidget?.destroy?.();
+    state.todoWidget = null;
     document.getElementById(ROOT_ID)?.remove();
     state.bound = false;
     return;
@@ -158,6 +231,12 @@ export async function mountQuickActions({ menus } = {}) {
   const host = document.getElementById("app-shell") || document.body;
   if (!host) return;
 
+  const nextSession = session || state.session;
+  const nextKey = todoSessionKey(nextSession);
+  if (state.todoSessionKey && state.todoSessionKey !== nextKey) {
+    state.activeTodoCount = 0;
+  }
+  state.session = nextSession;
   state.allowedRoutes = menus
     ? new Set([
         ...menus.map(menu => menu.route || menu.id).filter(Boolean),
@@ -174,6 +253,7 @@ export async function mountQuickActions({ menus } = {}) {
 
   await loadConfig(true);
   renderItems(root);
+  mountTodoWidget(root);
 }
 
 /** Uji/perorangan: paksa muat ulang konfigurasi (dipakai setelah login ulang). */
