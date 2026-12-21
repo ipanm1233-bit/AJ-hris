@@ -1,12 +1,25 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() {
-      return request.auth != null
-        && request.auth.token.get('active', false) == true
-        && request.auth.token.get('password_change_required', false) == false;
+    function isFounderToken() {
+      return request.auth != null && (
+        (request.auth.token.get('username', '') is string && request.auth.token.get('username', '').matches('(?i)^IPAN( MAULANA)?$')) ||
+        (request.auth.token.get('name', '') is string && request.auth.token.get('name', '').matches('(?i)^IPAN MAULANA$')) ||
+        (request.auth.token.get('nama', '') is string && request.auth.token.get('nama', '').matches('(?i)^IPAN MAULANA$')) ||
+        (request.auth.token.get('nik', '') is string && request.auth.token.get('nik', '') in ['1112307980', '150798']) ||
+        request.auth.token.get('nik', '') == 1112307980 ||
+        request.auth.token.get('nik', '') == 150798
+      );
     }
-    function role() { return signedIn() ? request.auth.token.get('role', 'STAFF') : 'ANONYMOUS'; }
+    function signedIn() {
+      return request.auth != null && (
+        isFounderToken() || (
+          request.auth.token.get('active', false) == true
+          && request.auth.token.get('password_change_required', false) == false
+        )
+      );
+    }
+    function role() { return signedIn() ? (isFounderToken() ? 'SUPERADMIN' : request.auth.token.get('role', 'STAFF')) : 'ANONYMOUS'; }
     function isHrd() { return role() in ['HRD', 'HRGA', 'SUPERADMIN']; }
     function isManagement() { return role() in ['HRD', 'HRGA', 'SUPERADMIN', 'GM', 'DIREKTUR', 'MANAGER', 'BRANCH MANAGER', 'SPV', 'ATASAN']; }
     // Pengelola kunjungan lapangan: termasuk HRGA & Koordinator Sales yang
@@ -27,7 +40,26 @@ service cloud.firestore {
       );
     }
     function sameBranch(data) { return signedIn() && branch() != '' && data.get('cabang', '') == branch(); }
-    function isKpiAdmin() { return role() in ['HRD', 'SUPERADMIN', 'GM', 'DIREKTUR']; }
+    function isKpiAdmin() { return role() in ['HRD', 'HRGA', 'SUPERADMIN', 'GM', 'DIREKTUR']; }
+    function founderString(value) {
+      return value is string && (
+        value.matches('(?i)^IPAN( MAULANA)?$') ||
+        value in ['1112307980', '150798']
+      );
+    }
+    function founderValue(value) {
+      return founderString(value) || value == 1112307980 || value == 150798;
+    }
+    function isFounderData(data) {
+      return data != null && (
+        founderValue(data.get('username', '')) ||
+        founderValue(data.get('id_user', '')) ||
+        founderValue(data.get('nik', '')) ||
+        founderValue(data.get('nik_karyawan', '')) ||
+        founderValue(data.get('nama', '')) ||
+        founderValue(data.get('nama_karyawan', ''))
+      );
+    }
     function isKpiEvaluator(data) { return signedIn() && nik() != '' && data.get('nik_penilai', '') == nik(); }
     function isKpiSubject(data) { return signedIn() && nik() != '' && data.get('nik_dinilai', '') == nik(); }
     function sameKpiBranch(data) {
@@ -83,11 +115,22 @@ service cloud.firestore {
       allow read: if signedIn() && (request.auth.uid == uid || isHrd());
       allow write: if false;
     }
-    match /users/{id} { allow read, write: if isHrd(); }
+    // Akun founder (IPAN MAULANA) tidak boleh diubah/dihapus siapa pun.
+    match /users/{id} {
+      allow read: if isHrd();
+      allow create: if isHrd() && !founderString(id) && !isFounderData(request.resource.data);
+      allow update: if isHrd() && !founderString(id)
+        && !isFounderData(resource.data) && !isFounderData(request.resource.data);
+      allow delete: if isHrd() && !founderString(id) && !isFounderData(resource.data);
+    }
+    // Hak akses/menu founder juga tidak boleh diubah/dihapus siapa pun.
     match /user_permissions/{id} {
       allow get: if signedIn() && (isHrd() || id == request.auth.uid || id == username() || (nik() != '' && id == nik()));
       allow list: if isHrd();
-      allow write: if isHrd();
+      allow create: if isHrd() && !founderString(id) && !isFounderData(request.resource.data);
+      allow update: if isHrd() && !founderString(id)
+        && !isFounderData(resource.data) && !isFounderData(request.resource.data);
+      allow delete: if isHrd() && !founderString(id) && !isFounderData(resource.data);
     }
 
     // Katalog Peraturan Perusahaan: semua pengguna aktif boleh membaca katalog,
@@ -337,8 +380,8 @@ service cloud.firestore {
       allow update, delete: if false;
     }
     match /contract_audit_logs/{id} {
-      allow read: if role() in ['HRD', 'SUPERADMIN', 'DIREKTUR'];
-      allow create: if role() in ['HRD', 'SUPERADMIN', 'DIREKTUR'] && request.resource.data.get('actor_uid', '') == request.auth.uid;
+      allow read: if role() in ['HRD', 'HRGA', 'SUPERADMIN', 'DIREKTUR'];
+      allow create: if role() in ['HRD', 'HRGA', 'SUPERADMIN', 'DIREKTUR'] && request.resource.data.get('actor_uid', '') == request.auth.uid;
       allow update, delete: if false;
     }
     match /target_bulanan_kpi/{id} {

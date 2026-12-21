@@ -19,6 +19,7 @@ import {
 } from "./firebase-config.js";
 import { fsGetAll, escapeHtml, toast } from "./utils.js";
 import { authFetch, waitForAuthReady, publicSecurityHeaders } from "./api-client.js";
+import { isFounderSession } from "./founder-policy.mjs";
 
 const SESSION_KEY = "andela_hris_session";
 const REMEMBER_KEY = "andela_hris_remember";
@@ -205,6 +206,12 @@ export function getSession() {
   const parsed = JSON.parse(raw);
   if (!parsed || typeof parsed !== "object") return null;
 
+  // Founder selalu memakai akses penuh, termasuk untuk sesi lama yang tersimpan.
+  if (isFounderSession(parsed)) {
+   parsed.role = "SUPERADMIN";
+   parsed.active = true;
+  }
+
   // Sesi baru menyimpan waktu kedaluwarsa eksplisit.
   const expiresAt = Number(parsed.session_expires_at);
   if (Number.isFinite(expiresAt) && expiresAt > 0) {
@@ -232,6 +239,10 @@ export function setSession(data, remember = null) {
    session_last_active_at: now,
    session_expires_at: now + SESSION_TTL_MS
   };
+  if (isFounderSession(payload)) {
+   payload.role = "SUPERADMIN";
+   payload.active = true;
+  }
   const str = JSON.stringify(payload);
   if (str) {
    sessionStorage.setItem(SESSION_KEY, str);
@@ -787,7 +798,7 @@ export async function loadPermissionOverrides(force = false) {
  _permLoadPromise = (async () => {
   const session = getSession();
   const role = String(session?.role || '').toUpperCase();
-  const rows = ['HRD', 'SUPERADMIN'].includes(role)
+  const rows = (isFounderSession(session) || ['HRD', 'HRGA', 'SUPERADMIN'].includes(role))
    ? await fsGetAll(COL.USER_PERMISSIONS)
    : (await Promise.all([...new Set([auth.currentUser?.uid, session?.username, session?.nik].filter(k => k && k !== 'UNLINKED' && k !== '-'))]
        .map(async key => {
@@ -906,6 +917,7 @@ export function isBranchManager(session) {
  */
 export function resolveBranchScope(session) {
  if (!session) return "";
+ if (isFounderSession(session)) return "";
  const role = String(session.role || "").toUpperCase();
  if (CENTRAL_BRANCH_ROLES.includes(role)) return "";
  const branch = String(session.cabang || "").trim();
@@ -954,6 +966,9 @@ export function expandLegacyMenuIds(ids = []) {
 
 export async function computeVisibleMenus(session) {
  if (!session) return [];
+ // Founder selalu memiliki akses penuh ke seluruh menu & data lintas cabang,
+ // tidak terpengaruh role tersimpan maupun override user_permissions.
+ if (isFounderSession(session)) return MENU_CONFIG.slice();
  const role = (session.role || "").toUpperCase();
  const posisi = (session.posisi || session.jabatan || "").toUpperCase();
  const isSales = role === "SALES" || posisi.includes("SALES");
@@ -1027,6 +1042,8 @@ const _MANAGEMENT_ROLES = ["HRD", "HRGA", "SUPERADMIN", "DIREKTUR", "MANAGER", "
 
 function _permOverrideSearchKeys(session) {
  if (!session) return [];
+ // Founder tidak pernah memakai override hak akses/menu tersimpan.
+ if (isFounderSession(session)) return [];
  const raw = [
   session.uid,
   session.username,
@@ -1046,6 +1063,7 @@ function _permOverrideSearchKeys(session) {
 }
 
 export async function findUserOverride(session) {
+ if (!session || isFounderSession(session)) return null;
  const overrides = await loadPermissionOverrides(false);
  const keys = _permOverrideSearchKeys(session);
  for (const k of keys) {
@@ -1083,12 +1101,20 @@ export async function syncSessionWithDb(session, force = false) {
   const payload = await response.json();
   if (!response.ok || !payload.success || !payload.profile) throw new Error(payload.error || 'Profil sesi tidak valid.');
   const p = payload.profile;
+  const founder = isFounderSession({
+    uid: p.uid,
+    id: p.id,
+    username: p.username || session.username || session.id,
+    nik: p.nik || session.nik,
+    nama: p.nama || session.nama
+  });
   const current = {
    ...session,
    uid: p.uid || auth.currentUser.uid,
    id: p.id || session.id,
    username: p.username || session.username,
-   role: String(p.role || 'STAFF').toUpperCase(),
+   role: founder ? 'SUPERADMIN' : String(p.role || 'STAFF').toUpperCase(),
+   active: founder ? true : p.active !== false,
    nama: p.nama || session.nama,
    email: p.email || '',
    posisi: p.posisi || '-',
@@ -1124,13 +1150,14 @@ export async function syncSessionWithDb(session, force = false) {
  */
 export async function getUserPermissionSummary(session) {
   if (!session) return null;
-  const override = await findUserOverride(session);
+  const founder = isFounderSession(session);
+  const override = founder ? null : await findUserOverride(session);
   const visibleMenus = await computeVisibleMenus(session);
   const role = (session.role || "STAFF").toUpperCase();
-  const isSuperadmin = role === "SUPERADMIN";
+  const isSuperadmin = founder || role === "SUPERADMIN";
   const preset = ROLE_PERMISSIONS_PRESETS[role] || ROLE_PERMISSIONS_PRESETS.DEFAULT_KARYAWAN;
 
-  const isCustom = !!(override && (override.allowed_menus_set || (Array.isArray(override.allowed_actions) && override.allowed_actions.length > 0)));
+  const isCustom = !founder && !!(override && (override.allowed_menus_set || (Array.isArray(override.allowed_actions) && override.allowed_actions.length > 0)));
   const allowedActions = isSuperadmin
     ? ["*"]
     : (isCustom && Array.isArray(override.allowed_actions) ? override.allowed_actions : (preset || []));
@@ -1161,6 +1188,7 @@ export async function getUserPermissionSummary(session) {
  */
 export async function hasSubMenuAccess(menuId, subMenuId, session) {
  if (!session) return false;
+ if (isFounderSession(session)) return true;
  const role = (session.role || "").toUpperCase();
  const posisi = (session.posisi || session.jabatan || "").toUpperCase();
  const isSales = role === "SALES" || posisi.includes("SALES");
@@ -1185,6 +1213,7 @@ export async function hasSubMenuAccess(menuId, subMenuId, session) {
  */
 export async function canEditModuleData(session) {
  if (!session) return false;
+ if (isFounderSession(session)) return true;
  const role = (session.role || "").toUpperCase();
  const userOverride = await _findUserOverride(session);
  if (userOverride && typeof userOverride.read_only === "boolean") {
@@ -1202,6 +1231,7 @@ export async function canEditModuleData(session) {
  */
 export function canDeleteModuleData(session) {
  if (!session) return false;
+ if (isFounderSession(session)) return true;
  const role = (session.role || "").toUpperCase();
  const posisi = (session.posisi || session.jabatan || "").toUpperCase();
  if (
@@ -1214,6 +1244,7 @@ export function canDeleteModuleData(session) {
 }
 
 export async function canAccessRoute(routeId, session) {
+ if (isFounderSession(session)) return true;
  const role = (session?.role || "").toUpperCase();
  if (role === "GM") return true;
  let targetId = routeId;
@@ -1266,6 +1297,7 @@ export async function canAccessRoute(routeId, session) {
  * RBAC — AKSES FORM PENGAJUAN (Katalog ISO)
  * ------------------------------------------------------------------- */
 export async function canAccessForm(formConfig, session) {
+ if (isFounderSession(session)) return true;
  const overrides = await loadPermissionOverrides(false);
  const searchKeys = [
  session.username,
@@ -2541,6 +2573,7 @@ ROLE_PERMISSIONS_PRESETS.HRGA = ROLE_PERMISSIONS_PRESETS.HRD;
  */
 export async function hasPermission(permissionKey, session, forceReload = false) {
  if (!session) return false;
+ if (isFounderSession(session)) return true;
  const role = (session.role || "").toUpperCase();
  const posisi = (session.posisi || session.jabatan || "").toUpperCase();
  if (role === "SUPERADMIN") return true;

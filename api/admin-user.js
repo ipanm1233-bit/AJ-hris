@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { requireFirebaseAuth, enforceRateLimit, writeAuditLog, assertAllowedKeys, normalizeRole } = require('../lib/security.js');
 const { strongPassword } = require('../lib/password-policy.js');
+const { isFounderIdentity, isFounderKey, isFounderRecord, FOUNDER_PROTECTED_MESSAGE } = require('../lib/founder-policy.js');
 
 const ALLOWED_ROLES = new Set(['HRD', 'HRGA', 'GM', 'FINANCE', 'SPV', 'ATASAN', 'MANAGER', 'BRANCH MANAGER', 'SALES', 'STAFF', 'DRIVER', 'HELPER', 'WAREHOUSE', 'GA', 'BACK OFFICE', 'BACKOFFICE']);
 
@@ -30,6 +31,25 @@ module.exports = async function handler(req, res) {
 
     const existingSnap = await context.db.collection('users').doc(username).get();
     const existing = existingSnap.exists ? existingSnap.data() : {};
+    // Akun founder dilindungi mutlak: tidak boleh dibuat ulang, diubah role,
+    // dinonaktifkan, atau dipindahkan identitasnya oleh siapa pun.
+    if (isFounderKey(username) || (existingSnap.exists && isFounderRecord(existing, username))) {
+      return res.status(403).json({ success: false, error: FOUNDER_PROTECTED_MESSAGE });
+    }
+    if (req.body?.nik && isFounderIdentity({ nik: req.body.nik }) && !existingSnap.exists) {
+      return res.status(403).json({ success: false, error: FOUNDER_PROTECTED_MESSAGE });
+    }
+    if (existingSnap.exists) {
+      const nextIdentity = {
+        username: existing.username || username,
+        nik: req.body?.nik !== undefined ? req.body.nik : existing.nik,
+        nama: req.body?.nama !== undefined ? req.body.nama : existing.nama
+      };
+      const currentIdentity = { username: existing.username || username, nik: existing.nik, nama: existing.nama };
+      if (isFounderIdentity(nextIdentity) && !isFounderIdentity(currentIdentity)) {
+        return res.status(403).json({ success: false, error: FOUNDER_PROTECTED_MESSAGE });
+      }
+    }
     let employee = {};
     const nik = String(req.body?.nik || existing.nik || '').trim();
     if (nik && nik !== '-') {

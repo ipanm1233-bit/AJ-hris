@@ -22,6 +22,7 @@ const {
   findEmployeeForUser,
   sameNik
 } = require('../lib/employee-record.js');
+const { isFounderIdentity } = require('../lib/founder-policy.js');
 
 const GOOGLE_TOKENINFO_URL = 'https://oauth2.googleapis.com/tokeninfo';
 
@@ -115,23 +116,29 @@ function buildBaseProfile(employee, user, googleIdentity) {
   const nik = String(employeeData.nik_karyawan || employeeData.nik || userData.nik || employee?.id || '').trim();
   const username = String(userData.username || employeeData.username || nik || employee?.id || '').trim();
   const userId = String(user?.id || safeDocId(nik || employee?.id || `GOOGLE_${googleIdentity.email}`));
+  const nama = String(employeeData.nama_karyawan || userData.nama || googleIdentity.name || googleIdentity.email).trim();
+  // Founder (IPAN MAULANA) selalu ber-role SUPERADMIN dan aktif, apa pun
+  // isi dokumen user/master karyawan yang tersimpan.
+  const founder = isFounderIdentity({ username, nik, nama, id: userId });
 
   return {
     id: userId,
     username,
     nik,
-    nama: String(employeeData.nama_karyawan || userData.nama || googleIdentity.name || googleIdentity.email).trim(),
+    nama,
     email: googleIdentity.email,
     auth_email: String(userData.auth_email || googleIdentity.email).trim(),
     email_google: googleIdentity.email,
-    role: normalizeRole(userData.role || employeeData.role || inferRoleFromEmployee(employeeData)),
+    role: founder ? 'SUPERADMIN' : normalizeRole(userData.role || employeeData.role || inferRoleFromEmployee(employeeData)),
     posisi: String(employeeData.jabatan || userData.posisi || '-').trim(),
     cabang: String(employeeData.cabang || userData.cabang || '-').trim(),
     divisi: String(employeeData.divisi || userData.divisi || '-').trim(),
     foto_url: googleIdentity.picture || employeeData.foto_url || userData.foto_url || null,
-    active: isEmployeeActive(employeeData)
+    active: founder || (
+      isEmployeeActive(employeeData)
       && userData.active !== false
-      && String(userData.status_akun || '').toUpperCase() !== 'NONAKTIF',
+      && String(userData.status_akun || '').toUpperCase() !== 'NONAKTIF'
+    ),
     must_change_password: false,
     auth_provider: 'google'
   };

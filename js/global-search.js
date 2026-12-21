@@ -103,7 +103,7 @@ export function initGlobalSearch(session) {
       type: "Fitur / Layanan",
       icon: "doc-plus",
       route: "penilaian-kontrak?sub=template_soal",
-      roles: ["HRD", "SUPERADMIN"],
+      roles: ["HRD", "HRGA", "SUPERADMIN"],
       description: "Kelola bank soal kuesioner KPI, bobot persentase aspek kompetensi, dan butir indikator kinerja.",
       keywords: ["soal", "template", "pertanyaan", "indikator", "kuesioner", "kompetensi", "kpi", "bobot", "bank soal"]
     },
@@ -114,7 +114,7 @@ export function initGlobalSearch(session) {
       type: "Fitur / Layanan",
       icon: "user-plus",
       route: "penilaian-kontrak?sub=distribusi_kpi360",
-      roles: ["HRD", "SUPERADMIN"],
+      roles: ["HRD", "HRGA", "SUPERADMIN"],
       description: "Plotting evaluator penilai silang (atasan langsung, bawahan, peer rekan sejajar) dan rilis penugasan.",
       keywords: ["distribusi", "tugas", "kpi", "360", "evaluator", "penilai", "bagi tugas", "jadwal kpi", "kirim tugas"]
     },
@@ -125,7 +125,7 @@ export function initGlobalSearch(session) {
       type: "Fitur / Layanan",
       icon: "layers",
       route: "penilaian-kontrak?sub=standar_grade",
-      roles: ["HRD", "SUPERADMIN"],
+      roles: ["HRD", "HRGA", "SUPERADMIN"],
       description: "Konfigurasi kriteria predikat nilai (Sangat Baik, Baik, Cukup, Kurang) dan ambang batas kelulusan evaluasi.",
       keywords: ["grade", "standar", "skor", "predikat", "ambang batas", "nilai", "mutu", "a", "b", "c", "d", "kelulusan"]
     },
@@ -136,7 +136,7 @@ export function initGlobalSearch(session) {
       type: "Fitur / Layanan",
       icon: "doc-plus",
       route: "penilaian-kontrak?tab=evaluasi",
-      roles: ["HRD", "SUPERADMIN"],
+      roles: ["HRD", "HRGA", "SUPERADMIN"],
       description: "Monitoring masa berlaku kontrak kerja PKWT karyawan, evaluasi akhir, dan rekomendasi perpanjangan/pengangkatan.",
       keywords: ["kontrak", "pkwt", "perpanjangan", "evaluasi", "habis kontrak", "spk", "tetap", "pkwtt", "masa kerja"]
     },
@@ -158,7 +158,7 @@ export function initGlobalSearch(session) {
       type: "Fitur / Layanan",
       icon: "calendar",
       route: "cuti",
-      roles: ["HRD", "SUPERADMIN"],
+      roles: ["HRD", "HRGA", "SUPERADMIN"],
       description: "Verifikasi persetujuan cuti tim, penyesuaian kuota jatah cuti tahunan, dan rekap cuti terpakai.",
       keywords: ["kelola cuti", "approval cuti", "saldo cuti", "kuota", "potong cuti", "persetujuan cuti", "jatah cuti"]
     },
@@ -235,7 +235,7 @@ export function initGlobalSearch(session) {
       type: "Fitur / Layanan",
       icon: "clock",
       route: "lembur-kasbon?sub=perintah",
-      roles: ["HRD", "SUPERADMIN", "GM", "FINANCE", "SPV", "MANAGER", "WAREHOUSE", "BACK OFFICE", "BACKOFFICE", "STAFF", "KARYAWAN", "DRIVER"],
+      roles: ["HRD", "HRGA", "SUPERADMIN", "GM", "FINANCE", "SPV", "MANAGER", "WAREHOUSE", "BACK OFFICE", "BACKOFFICE", "STAFF", "KARYAWAN", "DRIVER"],
       description: "Penerbitan Surat Perintah Perjalanan / Kerja Lembur (SPPKL) resmi dengan rincian durasi dan target tugas.",
       keywords: ["lembur", "sppkl", "surat perintah", "overtime", "perintah lembur", "jam ekstra", "tugas lembur"]
     },
@@ -246,7 +246,7 @@ export function initGlobalSearch(session) {
       type: "Fitur / Layanan",
       icon: "clock",
       route: "lembur-kasbon?sub=realisasi",
-      roles: ["HRD", "SUPERADMIN", "GM", "FINANCE", "SPV", "MANAGER"],
+      roles: ["HRD", "HRGA", "SUPERADMIN", "GM", "FINANCE", "SPV", "MANAGER"],
       description: "Verifikasi jam lembur aktual yang telah terlaksana untuk persetujuan perhitungan upah lembur.",
       keywords: ["realisasi lembur", "verifikasi lembur", "jam aktual", "upah lembur", "cek lembur"]
     },
@@ -268,7 +268,7 @@ export function initGlobalSearch(session) {
       type: "Fitur / Layanan",
       icon: "box",
       route: "inventory",
-      roles: ["HRD", "GA", "SUPERADMIN"],
+      roles: ["HRD", "HRGA", "GA", "SUPERADMIN"],
       description: "Pencatatan aset barang perusahaan (laptop, printer, perabot), riwayat mutasi, dan form peminjaman.",
       keywords: ["aset", "inventaris", "barang", "laptop", "ga", "peminjaman", "peralatan", "kantor", "sarana"]
     },
@@ -279,7 +279,7 @@ export function initGlobalSearch(session) {
       type: "Fitur / Layanan",
       icon: "truck",
       route: "kendaraan",
-      roles: ["HRD", "GA", "SUPERADMIN"],
+      roles: ["HRD", "HRGA", "GA", "SUPERADMIN"],
       description: "Jadwal dan permohonan penggunaan armada mobil / sepeda motor dinas, riwayat servis berkala, dan supir.",
       keywords: ["kendaraan", "mobil", "motor", "dinas", "sopir", "driver", "logistik", "servis", "kilometer", "armada"]
     },
@@ -290,7 +290,7 @@ export function initGlobalSearch(session) {
       type: "Fitur / Layanan",
       icon: "alert",
       route: "pemanggilan",
-      roles: ["HRD", "SUPERADMIN"],
+      roles: ["HRD", "HRGA", "SUPERADMIN"],
       description: "Penerbitan teguran resmi, berita acara pemanggilan, dan administrasi surat peringatan kedisiplinan kerja.",
       keywords: ["sp", "surat peringatan", "sp1", "sp2", "sp3", "teguran", "disiplin", "sanksi", "pemanggilan", "pelanggaran"]
     },
@@ -301,7 +301,7 @@ export function initGlobalSearch(session) {
       type: "Fitur / Layanan",
       icon: "scale",
       route: "peraturan-perusahaan",
-      roles: ["HRD", "SUPERADMIN", "GM", "DIREKTUR", "DIRECTOR", "MANAGER", "SPV", "BRANCH MANAGER", "BRANCH_MANAGER", "BRANCHMANAGER", "KEPALA CABANG", "KEPALA_CABANG", "KACAB"],
+      roles: ["HRD", "HRGA", "SUPERADMIN", "GM", "DIREKTUR", "DIRECTOR", "MANAGER", "SPV", "BRANCH MANAGER", "BRANCH_MANAGER", "BRANCHMANAGER", "KEPALA CABANG", "KEPALA_CABANG", "KACAB"],
       description: "Katalog 75 pasal Draf PP 2026, dasar hukum, matriks kepatuhan, dan tautan langsung ke Surat Peringatan.",
       keywords: ["peraturan perusahaan", "pp", "pasal", "ayat", "tata tertib", "sanksi", "sp", "disiplin", "kepatuhan", "draf 2026"]
     },
@@ -312,7 +312,7 @@ export function initGlobalSearch(session) {
       type: "Fitur / Layanan",
       icon: "user-plus",
       route: "konseling-coaching?sub=case_management",
-      roles: ["HRD", "SUPERADMIN", "MANAGER", "SPV"],
+      roles: ["HRD", "HRGA", "SUPERADMIN", "MANAGER", "SPV"],
       description: "Pendampingan konseling internal, evaluasi kendala kerja tim, dan penetapan sasaran rencana perbaikan.",
       keywords: ["konseling", "coaching", "bimbingan", "curhat", "kasus", "action plan", "pembinaan", "konsultasi"]
     },
@@ -323,7 +323,7 @@ export function initGlobalSearch(session) {
       type: "Fitur / Layanan",
       icon: "user-plus",
       route: "rekrutmen?sub=dashboard",
-      roles: ["HRD", "SUPERADMIN", "GM", "MANAGER"],
+      roles: ["HRD", "HRGA", "SUPERADMIN", "GM", "MANAGER"],
       description: "Pelacakan proses rekrutmen karyawan baru, lowongan aktif, screening CV pelamar, dan jadwal wawancara kerja.",
       keywords: ["ats", "rekrutmen", "loker", "pelamar", "kandidat", "screening", "interview", "lowongan", "cv"]
     },
@@ -334,7 +334,7 @@ export function initGlobalSearch(session) {
       type: "Fitur / Layanan",
       icon: "database",
       route: "manajemen-data",
-      roles: ["HRD", "SUPERADMIN"],
+      roles: ["HRD", "HRGA", "SUPERADMIN"],
       description: "Pusat database pokok kepegawaian, nomor induk NIK, struktur hierarki organisasi, kantor cabang, dan grade.",
       keywords: ["data master", "master karyawan", "nik", "jabatan", "divisi", "cabang", "perusahaan", "pegawai"]
     },
@@ -345,7 +345,7 @@ export function initGlobalSearch(session) {
       type: "Fitur / Layanan",
       icon: "user-plus",
       route: "pengaturan",
-      roles: ["HRD", "SUPERADMIN"],
+      roles: ["HRD", "HRGA", "SUPERADMIN"],
       description: "Kelola username login, hak akses modul, password akun pengguna, dan pengaturan role keamanan.",
       keywords: ["hak akses", "role", "user", "password", "kewenangan", "admin", "pengguna", "permission"]
     },
@@ -356,7 +356,7 @@ export function initGlobalSearch(session) {
       type: "Fitur / Layanan",
       icon: "layers",
       route: "konfigurasi",
-      roles: ["HRD", "SUPERADMIN"],
+      roles: ["HRD", "HRGA", "SUPERADMIN"],
       description: "Penyesuaian radius koordinat GPS absensi kantor, setup akun email SMTP, logo perusahaan, dan identitas.",
       keywords: ["konfigurasi", "setting", "parameter", "radius gps", "smtp email", "logo", "sistem"]
     },
@@ -367,7 +367,7 @@ export function initGlobalSearch(session) {
       type: "Fitur / Layanan",
       icon: "doc-plus",
       route: "form-builder",
-      roles: ["HRD", "SUPERADMIN"],
+      roles: ["HRD", "HRGA", "SUPERADMIN"],
       description: "Pembuat formulir digital serbaguna tanpa koding untuk survei kepuasan, formulir pendaftaran, dan ceklis.",
       keywords: ["form builder", "formulir", "kuesioner", "survei", "desain form", "custom form", "pertanyaan"]
     },
@@ -556,7 +556,7 @@ export function initGlobalSearch(session) {
   }
 
   /* ---------------- PENCARIAN KARYAWAN KHUSUS ROLE HRD ---------------- */
-  const isHrdRole = ["HRD", "SUPERADMIN"].includes(userRole);
+  const isHrdRole = ["HRD", "HRGA", "SUPERADMIN"].includes(userRole);
   let cachedEmployees = null;
   let isFetchingEmployees = false;
 

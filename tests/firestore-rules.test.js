@@ -202,6 +202,36 @@ test('role HRGA dikenali seperti HRD pada rules (kendaraan, kontrak, inventory, 
   await assertFails(setDoc(doc(staff, 'master_kendaraan', 'B2'), { no_polisi: 'B 2 B' }));
 });
 
+test('akun founder selalu SUPERADMIN dan akun/hak aksesnya dilindungi dari perubahan siapa pun', async () => {
+  await seed('users', 'IPAN', { username: 'IPAN', nama: 'IPAN MAULANA', nik: '1112307980', role: 'STAFF', active: false });
+  await seed('user_permissions', 'IPAN', { username: 'IPAN', role: 'STAFF' });
+  const founder = env.authenticatedContext('founder-uid', {
+    role: 'STAFF', username: 'IPAN', nik: '150798', active: false, password_change_required: true
+  }).firestore();
+  const hrd = env.authenticatedContext('hrd', claims({ role: 'HRD' })).firestore();
+
+  // Founder diakui SUPERADMIN walau claims role tersimpan STAFF / aktif false.
+  await assertSucceeds(setDoc(doc(founder, 'master_kendaraan', 'F1'), { no_polisi: 'B 1 F' }));
+  await assertSucceeds(getDoc(doc(founder, 'users', 'IPAN')));
+
+  // HRD maupun founder tidak dapat mengubah/menghapus akun founder lewat klien.
+  await assertFails(updateDoc(doc(hrd, 'users', 'IPAN'), { role: 'STAFF' }));
+  await assertFails(deleteDoc(doc(hrd, 'users', 'IPAN')));
+  await assertFails(updateDoc(doc(founder, 'users', 'IPAN'), { role: 'STAFF' }));
+
+  // Pembuatan akun / hak akses beridentitas founder ditolak.
+  await assertFails(setDoc(doc(hrd, 'users', 'IPAN-NEW'), { username: 'IPAN', nama: 'IPAN MAULANA', nik: '1112307980' }));
+  await assertFails(setDoc(doc(hrd, 'users', 'NEWFOUNDER'), { username: 'BUDI', nik: '150798' }));
+  await assertFails(updateDoc(doc(hrd, 'user_permissions', 'IPAN'), { allowed_menus: [] }));
+  await assertFails(deleteDoc(doc(hrd, 'user_permissions', 'IPAN')));
+  await assertFails(setDoc(doc(hrd, 'user_permissions', 'IPAN-DUP'), { username: 'IPAN', allowed_menus: [] }));
+  await assertFails(setDoc(doc(hrd, 'user_permissions', '150798'), { username: 'X', allowed_menus: [] }));
+
+  // Akun & hak akses non-founder tetap dapat dikelola HRD.
+  await assertSucceeds(setDoc(doc(hrd, 'users', 'STAFFNEW'), { username: 'STAFFNEW' }));
+  await assertSucceeds(setDoc(doc(hrd, 'user_permissions', 'STAFFNEW'), { username: 'STAFFNEW', allowed_menus: [] }));
+});
+
 test('morning_brief_todos hanya dapat diakses pemilik uid', async () => {
   const owner = env.authenticatedContext('owner', claims({ role: 'HRGA' })).firestore();
   const other = env.authenticatedContext('other', claims({ role: 'HRGA' })).firestore();

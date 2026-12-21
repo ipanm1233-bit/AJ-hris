@@ -3,6 +3,7 @@ import { fsGetAll, fsAdd, fsUpdate, fsDelete, toast, escapeHtml, openInviteEmplo
 import { renderCrudModule, emptyState } from "../components.js";
 import { MENU_CONFIG, PERMISSION_CATALOG, ROLE_PERMISSIONS_PRESETS, DEFAULT_EMPLOYEE_MENU_IDS, loadPermissionOverrides, hasPermission } from "../auth.js";
 import { authFetch } from "../api-client.js";
+import { isFounderKey, isFounderRecord, FOUNDER_PROTECTED_MESSAGE } from "../founder-policy.mjs";
 
 export async function mount(container, { session }) {
 	const isHrd = ["HRD", "HRGA"].includes(session.role);
@@ -95,17 +96,21 @@ export async function openMergeAccountsModal(onSuccess = () => {}) {
 		fsGetAll(COL.USER_PERMISSIONS).catch(() => [])
 	]);
 
-	// Kelompokkan akun yang merujuk ke orang yang sama
+	// Kelompokkan akun yang merujuk ke orang yang sama.
+	// Akun founder (IPAN MAULANA) tidak pernah ikut digabung, ditimpa, atau dihapus.
+	const founderAccountCount = allUsers.filter(user => isFounderRecord(user, user.id)).length;
+	const mergeableUsers = allUsers.filter(user => !isFounderRecord(user, user.id));
 	const handledIds = new Set();
 	const duplicateGroups = [];
 
-	for (const user of allUsers) {
+	for (const user of mergeableUsers) {
 		if (handledIds.has(user.id)) continue;
 		const uNik = String(user.nik || "").trim();
 		const uNama = String(user.nama || "").trim().toLowerCase();
 		const uUname = String(user.username || user.id || "").trim().toLowerCase();
 
-		const matches = allUsers.filter(other => {
+		const matches = mergeableUsers.filter(other => {
+			if (isFounderRecord(other, other.id)) return false;
 			if (other.id === user.id) return true;
 			const oNik = String(other.nik || "").trim();
 			const oNama = String(other.nama || "").trim().toLowerCase();
@@ -135,6 +140,7 @@ export async function openMergeAccountsModal(onSuccess = () => {}) {
 				<div>
 					<h3 class="text-base font-bold text-slate-800">Deteksi & Gabungkan Akun Ganda</h3>
 					<p class="text-xs text-slate-500">Ditemukan <strong>${duplicateGroups.length}</strong> karyawan dengan akun ganda (Username vs NIK). Penggabungan akun akan menyatukan data & menyinkronkan seluruh hak akses menu secara permanen.</p>
+					${founderAccountCount > 0 ? `<p id="merge-founder-note" class="mt-2 text-[11px] font-semibold text-maroon-800 bg-maroon-50 border border-maroon-200 rounded-lg px-2.5 py-1.5">Akun founder (IPAN MAULANA) dikecualikan dari penggabungan & sinkronisasi hak akses: ${escapeHtml(FOUNDER_PROTECTED_MESSAGE)}</p>` : ""}
 				</div>
 			</div>
 
@@ -198,6 +204,9 @@ export async function openMergeAccountsModal(onSuccess = () => {}) {
 					try {
 						let mergedCount = 0;
 						for (const grp of duplicateGroups) {
+							// Lapisan pengaman tambahan: akun founder tidak boleh disentuh.
+							if (isFounderRecord(grp.primary, grp.primary.id)
+								|| grp.duplicates.some(d => isFounderRecord(d, d.id))) continue;
 							const primary = grp.primary;
 							const primaryId = primary.id || primary.username;
 							const primaryUname = String(primary.username || primaryId).toUpperCase();
@@ -260,7 +269,7 @@ export async function openMergeAccountsModal(onSuccess = () => {}) {
 
 								for (const sk of allSearchKeys) {
 									const strKey = String(sk).trim();
-									if (strKey) {
+									if (strKey && !isFounderKey(strKey)) {
 										await setDoc(doc(db, COL.USER_PERMISSIONS, strKey), permPayload, { merge: true });
 									}
 								}
@@ -268,7 +277,7 @@ export async function openMergeAccountsModal(onSuccess = () => {}) {
 
 							// Hapus dokumen duplikat dari USERS
 							for (const dup of grp.duplicates) {
-								if (dup.id && dup.id !== primaryId) {
+								if (dup.id && dup.id !== primaryId && !isFounderRecord(dup, dup.id)) {
 									await deleteDoc(doc(db, COL.USERS, dup.id)).catch(console.warn);
 								}
 							}
@@ -331,6 +340,11 @@ async function loadUsersTab(container) {
 		})(),
 		beforeSave: async (data, existing) => {
 			const payload = { ...data, username: String(data.username || '').toUpperCase(), active: String(data.active) !== 'false' };
+			// Akun founder dilindungi total: tidak boleh diubah, dinonaktifkan,
+			// dipindah role, ataupun dipakai untuk membuat akun baru.
+			if ((existing && isFounderRecord(existing, existing.id)) || isFounderRecord(payload)) {
+				throw new Error(FOUNDER_PROTECTED_MESSAGE);
+			}
 			if (!payload.password) delete payload.password;
 			const response = await authFetch('/api/admin-user', {
 				method: existing ? 'PATCH' : 'POST',
@@ -362,6 +376,39 @@ async function setupRbacMenuTab(container, users, allUsers = [], allKaryawan = [
  const searchInput = container.querySelector("#rbac-search-input");
  const summaryCount = container.querySelector("#rbac-summary-count");
  const catPills = container.querySelectorAll(".rbac-cat-pill");
+
+ const findUserByKey = (key) => users.find(u => (u.username || u.id) === key || u.id === key || u.username === key);
+ const isFounderUser = (userObj, key) => Boolean(
+  (userObj && isFounderRecord(userObj, userObj.username || userObj.id || key))
+  || isFounderKey(key)
+ );
+ const isSelectedFounder = () => {
+  const key = select.value;
+  return isFounderUser(findUserByKey(key), key);
+ };
+ const founderLockButtons = ["#rbac-btn-apply-default", "#rbac-btn-select-all", "#rbac-btn-deselect-all", "#rbac-btn-reset-role", "#rbac-menu-save"];
+ const applyFounderLock = (locked) => {
+  catalogContainer.querySelectorAll("input[type='checkbox']").forEach(cb => { cb.disabled = locked; });
+  catalogContainer.querySelectorAll(".rbac-btn-toggle-all-module").forEach(btn => {
+   btn.disabled = locked;
+   btn.classList.toggle("opacity-40", locked);
+   btn.classList.toggle("cursor-not-allowed", locked);
+  });
+  founderLockButtons.forEach(sel => {
+   const btn = container.querySelector(sel);
+   if (!btn) return;
+   btn.disabled = locked;
+   btn.classList.toggle("opacity-40", locked);
+   btn.classList.toggle("cursor-not-allowed", locked);
+  });
+  if (presetSelect) presetSelect.disabled = locked;
+  if (readonlyToggle) readonlyToggle.disabled = locked;
+  const banner = container.querySelector("#rbac-founder-lock");
+  if (banner) {
+   banner.classList.toggle("hidden", !locked);
+   banner.textContent = locked ? FOUNDER_PROTECTED_MESSAGE : "";
+  }
+ };
 
  select.innerHTML = users.map(u => {
   const key = u.username || u.id;
@@ -530,16 +577,20 @@ async function setupRbacMenuTab(container, users, allUsers = [], allKaryawan = [
  async function loadForUser(userKey) {
   const overrides = await loadPermissionOverrides(true);
   const userObj = users.find(u => (u.username || u.id) === userKey || u.id === userKey || u.username === userKey);
+  const founderTarget = isFounderUser(userObj, userKey);
   const keysToSearch = keysFor(userKey, userObj);
 
+  // Founder selalu penuh dan tidak boleh memakai override hak akses tersimpan.
   let ov = null;
-  for (const k of keysToSearch) {
-   if (overrides[k]) { ov = overrides[k]; break; }
+  if (!founderTarget) {
+   for (const k of keysToSearch) {
+    if (overrides[k]) { ov = overrides[k]; break; }
+   }
   }
 
   const role = (userObj?.role || "KARYAWAN").toUpperCase();
   const preset = ROLE_PERMISSIONS_PRESETS[role] || ROLE_PERMISSIONS_PRESETS.STAFF;
-  const isSuperadmin = role === "SUPERADMIN";
+  const isSuperadmin = founderTarget || role === "SUPERADMIN";
 
   // Actions
   let allowedActions = [];
@@ -589,7 +640,8 @@ async function setupRbacMenuTab(container, users, allUsers = [], allKaryawan = [
    cb.checked = allowedActions.includes(cb.dataset.action) || isSuperadmin;
   });
 
-  if (readonlyToggle) readonlyToggle.checked = ov ? ov.read_only === true : (userObj?.role || "").toUpperCase() === "GM";
+  if (readonlyToggle) readonlyToggle.checked = founderTarget ? false : (ov ? ov.read_only === true : (userObj?.role || "").toUpperCase() === "GM");
+  applyFounderLock(founderTarget);
   updateSummary();
  }
 
@@ -639,6 +691,7 @@ async function setupRbacMenuTab(container, users, allUsers = [], allKaryawan = [
 
  // Interaction: Parent Menu toggle checks/unchecks its actions
  catalogContainer.addEventListener("change", (e) => {
+  if (isSelectedFounder()) return;
   const target = e.target;
   if (target.classList.contains("rbac-module-cb")) {
    const moduleId = target.dataset.menu;
@@ -683,6 +736,7 @@ async function setupRbacMenuTab(container, users, allUsers = [], allKaryawan = [
  // mengubah/menghapus data otomatis dicabut agar tidak ada akses berlebih.
  if (readonlyToggle) {
   readonlyToggle.addEventListener("change", () => {
+   if (isSelectedFounder()) return;
    if (!readonlyToggle.checked) return;
    let cleared = 0;
    catalogContainer.querySelectorAll("[data-action]").forEach(cb => {
@@ -695,6 +749,7 @@ async function setupRbacMenuTab(container, users, allUsers = [], allKaryawan = [
 
  // Toggle all actions in module
  catalogContainer.addEventListener("click", (e) => {
+  if (isSelectedFounder()) return;
   const btn = e.target.closest(".rbac-btn-toggle-all-module");
   if (btn) {
    const moduleId = btn.dataset.target;
@@ -711,6 +766,11 @@ async function setupRbacMenuTab(container, users, allUsers = [], allKaryawan = [
  // Preset Selector
  if (presetSelect) {
   presetSelect.addEventListener("change", () => {
+   if (isSelectedFounder()) {
+    presetSelect.value = "";
+    toast(FOUNDER_PROTECTED_MESSAGE, "error");
+    return;
+   }
    const role = presetSelect.value;
    if (!role) return;
 
@@ -775,21 +835,25 @@ async function setupRbacMenuTab(container, users, allUsers = [], allKaryawan = [
 
  // Quick buttons
  container.querySelector("#rbac-btn-apply-default")?.addEventListener("click", () => {
+  if (isSelectedFounder()) { toast(FOUNDER_PROTECTED_MESSAGE, "error"); return; }
   if (presetSelect) presetSelect.value = "DEFAULT_KARYAWAN";
   presetSelect?.dispatchEvent(new Event("change"));
  });
 
  container.querySelector("#rbac-btn-select-all")?.addEventListener("click", () => {
+  if (isSelectedFounder()) { toast(FOUNDER_PROTECTED_MESSAGE, "error"); return; }
   catalogContainer.querySelectorAll("input[type='checkbox']").forEach(cb => { cb.checked = true; });
   updateSummary();
  });
 
  container.querySelector("#rbac-btn-deselect-all")?.addEventListener("click", () => {
+  if (isSelectedFounder()) { toast(FOUNDER_PROTECTED_MESSAGE, "error"); return; }
   catalogContainer.querySelectorAll("input[type='checkbox']").forEach(cb => { cb.checked = false; });
   updateSummary();
  });
 
  container.querySelector("#rbac-btn-reset-role")?.addEventListener("click", () => {
+  if (isSelectedFounder()) { toast(FOUNDER_PROTECTED_MESSAGE, "error"); return; }
   const userKey = select.value;
   const userObj = users.find(u => (u.username || u.id) === userKey || u.id === userKey || u.username === userKey);
   const role = (userObj?.role || "KARYAWAN").toUpperCase();
@@ -814,6 +878,10 @@ async function setupRbacMenuTab(container, users, allUsers = [], allKaryawan = [
 
  // Save handler
  container.querySelector("#rbac-menu-save").addEventListener("click", async () => {
+  if (isSelectedFounder()) {
+   toast(FOUNDER_PROTECTED_MESSAGE, "error");
+   return;
+  }
   const saveBtn = container.querySelector("#rbac-menu-save");
   const origHtml = saveBtn ? saveBtn.innerHTML : "Simpan Hak Akses";
   if (saveBtn) {
@@ -870,7 +938,7 @@ async function setupRbacMenuTab(container, users, allUsers = [], allKaryawan = [
 
    for (const k of keysToSave) {
     const strK = String(k).trim();
-    if (strK) {
+    if (strK && !isFounderKey(strK)) {
      await setDoc(doc(db, COL.USER_PERMISSIONS, strK), payload, { merge: true });
     }
    }
@@ -897,6 +965,30 @@ async function setupRbacFormTab(container, users, allUsers = [], allKaryawan = [
  return `<option value="${escapeHtml(key)}">${escapeHtml(u.nama)} (${u.username || u.role})</option>`;
  }).join("");
  const grid = container.querySelector("#rbac-form-grid");
+
+ const findUserByKey = (key) => users.find(u => (u.username || u.id) === key || u.id === key || u.username === key);
+ const isFounderUser = (userObj, key) => Boolean(
+  (userObj && isFounderRecord(userObj, userObj.username || userObj.id || key))
+  || isFounderKey(key)
+ );
+ const isSelectedFounder = () => {
+  const key = select.value;
+  return isFounderUser(findUserByKey(key), key);
+ };
+ const applyFormFounderLock = (locked) => {
+  grid.querySelectorAll("[data-form]").forEach(cb => { cb.disabled = locked; });
+  const saveBtn = container.querySelector("#rbac-form-save");
+  if (saveBtn) {
+   saveBtn.disabled = locked;
+   saveBtn.classList.toggle("opacity-40", locked);
+   saveBtn.classList.toggle("cursor-not-allowed", locked);
+  }
+  const banner = container.querySelector("#rbac-form-founder-lock");
+  if (banner) {
+   banner.classList.toggle("hidden", !locked);
+   banner.textContent = locked ? FOUNDER_PROTECTED_MESSAGE : "";
+  }
+ };
 
  if (!forms.length) { grid.innerHTML = emptyState("Belum ada formulir terdaftar di Form Builder"); }
  else grid.innerHTML = forms.map(f => `
@@ -945,8 +1037,14 @@ async function setupRbacFormTab(container, users, allUsers = [], allKaryawan = [
 	}
 
 	async function loadForUser(userKey) {
+		const userObj = findUserByKey(userKey);
+		// Founder selalu punya akses penuh ke semua formulir dan tidak boleh diubah.
+		if (isFounderUser(userObj, userKey)) {
+			grid.querySelectorAll("[data-form]").forEach(cb => { cb.checked = true; });
+			applyFormFounderLock(true);
+			return;
+		}
 		const overrides = await loadPermissionOverrides(true);
-		const userObj = users.find(u => (u.username || u.id) === userKey || u.id === userKey || u.username === userKey);
 		const keysToSearch = formKeysFor(userKey, userObj);
 
 		let ov = null;
@@ -955,19 +1053,24 @@ async function setupRbacFormTab(container, users, allUsers = [], allKaryawan = [
 		}
 		const current = ov?.allowed_forms || [];
 		grid.querySelectorAll("[data-form]").forEach(cb => { cb.checked = current.includes(cb.dataset.form); });
+		applyFormFounderLock(false);
 	}
 	if (forms.length) { await loadForUser(select.value); select.addEventListener("change", () => loadForUser(select.value)); }
 
 	container.querySelector("#rbac-form-save").addEventListener("click", async () => {
+		if (isSelectedFounder()) {
+			toast(FOUNDER_PROTECTED_MESSAGE, "error");
+			return;
+		}
 		const userKey = select.value;
-		const userObj = users.find(u => (u.username || u.id) === userKey || u.id === userKey || u.username === userKey);
+		const userObj = findUserByKey(userKey);
 		const checked = Array.from(grid.querySelectorAll("[data-form]:checked")).map(cb => cb.dataset.form);
 		try {
 			const keysToSave = new Set(formKeysFor(userKey, userObj));
 
 			for (const k of keysToSave) {
 				const strK = String(k).trim();
-				if (strK) {
+				if (strK && !isFounderKey(strK)) {
 					await setDoc(doc(db, COL.USER_PERMISSIONS, strK), {
 						allowed_forms: checked,
 						updated_at: new Date().toISOString()

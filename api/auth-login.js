@@ -5,6 +5,22 @@ const { getFirebaseAdmin } = require('../lib/firebase-admin.js');
 const { enforceDistributedRateLimit, writeAuditLog, assertAllowedKeys, verifyAppCheck, isFirestoreQuotaError } = require('../lib/security.js');
 const { strongPassword } = require('../lib/password-policy.js');
 const { isMailConfigured, sendMail } = require('../lib/mailer.js');
+const { isFounderIdentity } = require('../lib/founder-policy.js');
+
+/**
+ * Founder (IPAN MAULANA) selalu ber-role SUPERADMIN & aktif, apa pun isi
+ * dokumen user/auth_profiles yang tersimpan.
+ */
+function applyFounderAccess(profile) {
+  if (!profile) return profile;
+  const founder = isFounderIdentity({
+    id: profile.id,
+    username: profile.username,
+    nik: profile.nik,
+    nama: profile.nama
+  });
+  return founder ? { ...profile, role: 'SUPERADMIN', active: true } : profile;
+}
 
 function cleanIdentifier(value) {
   return String(value || '').trim();
@@ -210,7 +226,7 @@ function registeredEmail(user = {}, employee = {}) {
 }
 
 function buildProfile(uid, documentId, user, employee, authEmail) {
-  return {
+  return applyFounderAccess({
     uid,
     id: user.id || documentId,
     username: user.username || documentId,
@@ -227,7 +243,7 @@ function buildProfile(uid, documentId, user, employee, authEmail) {
     auth_provider: 'password',
     profile_verification_required: false,
     profile_verified_at: null
-  };
+  });
 }
 
 async function verifyFirebasePassword(email, password) {
@@ -251,7 +267,7 @@ function profileFromFirebaseUser(authUser) {
   const claims = authUser.customClaims || {};
   const authEmail = String(authUser.email || '');
   const publicEmail = authEmail.endsWith('@auth.andelajaya.internal') ? '' : authEmail;
-  return {
+  return applyFounderAccess({
     uid: authUser.uid,
     id: claims.username || authUser.uid,
     username: String(claims.username || '').trim(),
@@ -269,7 +285,7 @@ function profileFromFirebaseUser(authUser) {
     auth_provider: claims.auth_provider || 'password',
     profile_verification_required: claims.profile_verification_required === true,
     profile_verified_at: claims.profile_verified_at || null
-  };
+  });
 }
 
 async function findFirebaseAuthUser(admin, identifier) {
@@ -352,6 +368,12 @@ async function migrateOrVerifyUser(admin, db, legacy, identifier, password) {
   profile.profile_verification_required = authProfileData.profile_verification_required === true;
   profile.profile_verified_at = authProfileData.profile_verified_at || null;
   if (!profile.active) throw new Error('Akun sudah dinonaktifkan.');
+  const founder = profile.role === 'SUPERADMIN' && isFounderIdentity({
+    id: profile.id,
+    username: profile.username,
+    nik: profile.nik,
+    nama: profile.nama
+  });
 
   const claims = {
     role: profile.role,
@@ -373,6 +395,7 @@ async function migrateOrVerifyUser(admin, db, legacy, identifier, password) {
     auth_email: authEmail,
     auth_migrated_at: user.auth_migrated_at || new Date().toISOString(),
     must_change_password: profile.must_change_password,
+    ...(founder ? { role: 'SUPERADMIN', active: true, status_akun: 'AKTIF' } : {}),
     password: admin.firestore.FieldValue.delete(),
     password_hash: admin.firestore.FieldValue.delete()
   }, { merge: true });

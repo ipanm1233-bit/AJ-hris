@@ -21,6 +21,20 @@ export async function mount(container, { session } = {}) {
   const userNama = (activeSession.nama || "").trim();
   const userNik = (activeSession.nik || "").trim();
   const userCabang = (activeSession.cabang || "").trim().toUpperCase();
+  // Role pusat & HRGA mengelola data lintas cabang. Saat record disimpan untuk
+  // salesperson tertentu, cabang diambil dari master karyawan salesperson itu
+  // agar tidak salah menempel ke cabang akun operator.
+  const resolveSalesBranch = (salesNik, salesNama, fallback = '') => {
+    const nik = String(salesNik || '').trim();
+    const nama = cleanSalesName(salesNama || '');
+    const emp = (karyawanList || []).find(k =>
+      (nik && String(k.nik_karyawan || k.nik || '').trim() === nik) ||
+      (nama && cleanSalesName(k.nama_karyawan || '') === nama)
+    );
+    const masterBranch = String(emp?.cabang || '').trim();
+    if (masterBranch && masterBranch !== '-') return masterBranch;
+    return String(fallback || '').trim() || userCabang;
+  };
 
   // Role Access Levels
   const isSuperOrHrd = ["SUPERADMIN", "ADMIN", "HRD", "HRGA", "DIREKTUR", "DIRECTOR", "GM"].includes(userRole);
@@ -263,7 +277,7 @@ export async function mount(container, { session } = {}) {
       id: docId,
       sales_nik: salesNik,
       sales_nama: salesNama || existing.sales_nama || "Salesman",
-      cabang: existing.cabang || userCabang,
+      cabang: existing.cabang || resolveSalesBranch(salesNik, salesNama),
       tanggal,
       ...(isStart ? {
         start_gps: validGps,
@@ -319,7 +333,7 @@ export async function mount(container, { session } = {}) {
       id: docId,
       sales_nik: salesNik,
       sales_nama: salesNama || existingOdm.sales_nama || "Salesman",
-      cabang: existingOdm.cabang || userCabang,
+      cabang: existingOdm.cabang || resolveSalesBranch(salesNik, salesNama),
       tanggal: tanggal,
       km_awal: kmAwal,
       km_akhir: kmAkhir,
@@ -384,7 +398,7 @@ export async function mount(container, { session } = {}) {
       id: docId,
       sales_nik: salesNik,
       sales_nama: salesNama || existingOdm.sales_nama || "Salesman",
-      cabang: existingOdm.cabang || userCabang,
+      cabang: existingOdm.cabang || resolveSalesBranch(salesNik, salesNama),
       tanggal: tanggal,
       km_awal: kmAwal,
       km_akhir: kmAkhir,
@@ -522,7 +536,7 @@ export async function mount(container, { session } = {}) {
           id: String(chkId),
           sales_nik: item.nik || item.sales_nik || item.user_id || "SLS-KNL",
           sales_nama: item.nama || item.sales_nama || item.user_name || "Sales Kanal",
-          cabang: item.cabang || item.branch || ((karyawanList || []).find(k => String(k.nik_karyawan || k.nik || '') === String(item.nik || item.sales_nik || item.user_id || ''))?.cabang) || userCabang,
+          cabang: item.cabang || item.branch || resolveSalesBranch(item.nik || item.sales_nik || item.user_id, item.nama || item.sales_nama || item.user_name),
           toko_outlet: storeName,
           alamat_toko: rawAddr,
           koordinat_gps: finalGps,
@@ -3936,7 +3950,7 @@ export async function mount(container, { session } = {}) {
             id: checkinId,
             sales_nik: salesNik,
             sales_nama: finalSalesName,
-            cabang: ((karyawanList || []).find(k => String(k.nik_karyawan || k.nik || '') === String(salesNik))?.cabang) || userCabang,
+            cabang: resolveSalesBranch(salesNik, finalSalesName),
             sales_jabatan: jabatanSales || "Sales Canvassing",
             toko_outlet: rawCustomer || "Pelanggan / Toko",
             alamat_toko: rawAddress || "Cirebon",

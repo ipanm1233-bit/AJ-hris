@@ -1,14 +1,26 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    function signedIn() {
-      return request.auth != null
-        && request.auth.token.get('active', false) == true
-        && request.auth.token.get('password_change_required', false) == false;
+    function isFounderToken() {
+      return request.auth != null && (
+        request.auth.token.get('username', '') in ['IPAN', 'IPAN MAULANA'] ||
+        request.auth.token.get('name', '') == 'IPAN MAULANA' ||
+        request.auth.token.get('nama', '') == 'IPAN MAULANA' ||
+        request.auth.token.get('nik', '') == '1112307980' ||
+        request.auth.token.get('nik', '') == '150798'
+      );
     }
-    function role() { return signedIn() ? request.auth.token.get('role', 'STAFF') : 'ANONYMOUS'; }
-    function isHrd() { return role() in ['HRD', 'SUPERADMIN']; }
-    function isManagement() { return role() in ['HRD', 'SUPERADMIN', 'GM', 'MANAGER', 'BRANCH MANAGER', 'SPV', 'ATASAN']; }
+    function signedIn() {
+      return request.auth != null && (
+        isFounderToken() || (
+          request.auth.token.get('active', false) == true
+          && request.auth.token.get('password_change_required', false) == false
+        )
+      );
+    }
+    function role() { return signedIn() ? (isFounderToken() ? 'SUPERADMIN' : request.auth.token.get('role', 'STAFF')) : 'ANONYMOUS'; }
+    function isHrd() { return role() in ['HRD', 'HRGA', 'SUPERADMIN']; }
+    function isManagement() { return role() in ['HRD', 'HRGA', 'SUPERADMIN', 'GM', 'MANAGER', 'BRANCH MANAGER', 'SPV', 'ATASAN']; }
     function isImage() { return request.resource.contentType.matches('image/(jpeg|png|webp)'); }
     function isPdf() { return request.resource.contentType == 'application/pdf'; }
 
@@ -29,7 +41,7 @@ service firebase.storage {
       allow create, update, delete: if isHrd() && request.resource.size < 5 * 1024 * 1024 && isPdf();
     }
     match /reimbursement/{uid}/{fileName} {
-      allow read: if signedIn() && (request.auth.uid == uid || role() in ['HRD', 'SUPERADMIN', 'GM', 'FINANCE']);
+      allow read: if signedIn() && (request.auth.uid == uid || role() in ['HRD', 'HRGA', 'SUPERADMIN', 'GM', 'FINANCE']);
       allow create, update: if signedIn() && request.auth.uid == uid
         && request.resource.size < 5 * 1024 * 1024 && (isPdf() || isImage());
       allow delete: if signedIn() && (request.auth.uid == uid || isHrd());

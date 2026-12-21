@@ -462,7 +462,7 @@ module.exports = async function handler(req, res) {
     });
 
     /* Rencana HRD/SUPERADMIN (penerima digest & summary) */
-    const hrdUsers = usersIndex.filter(u => u.role === "HRD" || u.role === "SUPERADMIN");
+    const hrdUsers = usersIndex.filter(u => u.role === "HRD" || u.role === "HRGA" || u.role === "SUPERADMIN");
 
     /* 3. Kandidat kontrak berakhir dalam window */
     const existingCycleKeys = new Set();

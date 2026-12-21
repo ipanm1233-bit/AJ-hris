@@ -38,7 +38,7 @@ const DEFAULT_TYPES = [
     plafon_mingguan: 0,
     plafon_bulanan: 1000000,
     plafon_tahunan: 12000000,
-    hak_akses: ["SALES", "SPV", "MANAGER", "HRD", "FINANCE", "GA"],
+    hak_akses: ["SALES", "SPV", "MANAGER", "HRD", "HRGA", "FINANCE", "GA"],
     wajib_bukti: true,
     keterangan: "Jamuan makan dan meeting prospek dengan mitra / pelanggan bisnis perusahaan.",
     aktif: true

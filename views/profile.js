@@ -3,7 +3,7 @@ import { fmtDate, fmtDateShort, escapeHtml, openModal, closeModal, toast, fsUpda
 import { avatar, badge, icon, emptyState } from "../components.js";
 
 export async function mount(container, { session }) {
-  const isHrd = session.role === "HRD" || session.role === "SUPERADMIN";
+  const isHrd = ["HRD", "HRGA"].includes(session.role) || session.role === "SUPERADMIN";
 
   // Load Karyawan Details
   let k = null;

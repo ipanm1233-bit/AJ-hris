@@ -160,7 +160,7 @@ function unlockStep(n) {
  * (lihat fungsi signedIn() & isHrd()). Migrasi engine jadi membutuhkan
  * sesi login HRD sebelum langkah unggah & migrasi dibuka.
  * ------------------------------------------------------------------- */
-const MIGRATION_ALLOWED_ROLES = ["HRD", "SUPERADMIN"];
+const MIGRATION_ALLOWED_ROLES = ["HRD", "HRGA", "SUPERADMIN"];
 
 function setFirebaseStatus(html, tone = "ok") {
   const statusEl = document.getElementById("firebase-status");
@@ -744,6 +744,7 @@ async function runMigration() {
           else if (jabUpper.includes("WAREHOUSE") || jabUpper.includes("GUDANG")) userRole = "WAREHOUSE";
           else if (jabUpper.includes("FINANCE")) userRole = "FINANCE";
           else if (jabUpper.includes("HRD")) userRole = "HRD";
+          else if (jabUpper.includes("HRGA")) userRole = "HRGA";
 
           batch.set(userRef, {
             username: userUname,

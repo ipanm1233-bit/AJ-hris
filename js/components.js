@@ -189,10 +189,11 @@ export async function renderCrudModule(container, cfg) {
  const canCreate = _crudGmViewOnly ? false : (cfg.canCreate !== undefined ? Boolean(cfg.canCreate) : fieldsList.length > 0);
  const canEdit = _crudGmViewOnly ? false : (cfg.canEdit !== undefined ? Boolean(cfg.canEdit) : fieldsList.length > 0);
  const userCanDelete = cfg.canDelete !== false && !_crudGmViewOnly && canDeleteModuleData(_crudSession);
- // Edit langsung (double-click) hanya untuk HRD/Superadmin. Role lain tetap
+ // Edit langsung (double-click) hanya untuk HRD/HRGA/Superadmin. Role lain tetap
  // memakai tombol edit biasa bila memang diberi akses oleh HRD.
  const canInlineEdit = canEdit && fieldsList.length > 0
-  && ["HRD", "SUPERADMIN"].includes(String(_crudSession?.role || "").toUpperCase());
+  && (["HRD", "SUPERADMIN"].includes(String(_crudSession?.role || "").toUpperCase())
+   || String(_crudSession?.role || "").toUpperCase() === "HRGA");
 
  container.innerHTML = `
  <div class="flex flex-col gap-4">
@@ -967,7 +968,7 @@ export async function openNotificationCenter(session) {
  });
 
  try {
- const isHrd = session.role === "HRD" || session.role === "SUPERADMIN";
+ const isHrd = session.role === "HRD" || session.role === "HRGA" || session.role === "SUPERADMIN";
 
  const ownKpiPromise = session.nik
    ? getDocs(query(collection(db, COL.TUGAS_KPI_360), where("nik_penilai", "==", session.nik)))
@@ -1029,7 +1030,7 @@ export async function openNotificationCenter(session) {
  }
 
  if (stepUpper === "HRD" || stepUpper === "HR") {
- return myRole === "HRD" || myRole === "ADMIN" || myRole === "ADMINISTRATOR" || myRole === "SUPERADMIN";
+ return myRole === "HRD" || myRole === "HRGA" || myRole === "ADMIN" || myRole === "ADMINISTRATOR" || myRole === "SUPERADMIN";
  }
 
  if (stepUpper === "FINANCE" || stepUpper === "ACCOUNTING") {
@@ -1443,7 +1444,7 @@ export async function showMemoDetailById(memoId, session) {
 
 export function openSingleAnnouncementModal(memo, session) {
  if (!memo) return;
- const isHrd = ["HRD", "SUPERADMIN", "ADMIN"].includes((session?.role || "").toUpperCase());
+ const isHrd = ["HRD", "HRGA", "SUPERADMIN", "ADMIN"].includes((session?.role || "").toUpperCase());
  const isCreator = memo.dibuat_oleh && memo.dibuat_oleh.toLowerCase() === String(session?.nama || "").toLowerCase();
  const canDeleteDb = isHrd || isCreator;
 
@@ -1660,7 +1661,7 @@ export function openActiveAnnouncementsModal(pengumumanAktif = [], pengumumanLal
  const allMemos = [...aktifList, ...laluList];
  const targetMemo = allMemos.find(x => String(x.id) === String(memoId));
  const userRole = (session?.role || "").toUpperCase();
- const isHrd = ["HRD", "SUPERADMIN", "ADMIN", "ADMINISTRATOR", "DIREKTUR", "GM", "FINANCE"].includes(userRole);
+ const isHrd = ["HRD", "HRGA", "SUPERADMIN", "ADMIN", "ADMINISTRATOR", "DIREKTUR", "GM", "FINANCE"].includes(userRole);
  const isCreator = targetMemo && targetMemo.dibuat_oleh && targetMemo.dibuat_oleh.toLowerCase() === String(session?.nama || "").toLowerCase();
  const canDeleteDb = isHrd || isCreator;
 
@@ -1705,7 +1706,7 @@ export function openActiveAnnouncementsModal(pengumumanAktif = [], pengumumanLal
 function openAnnouncementDetailFromNotif(memo, aktifList, laluList, session) {
  if (!memo) return;
  const userRole = (session?.role || "").toUpperCase();
- const isHrd = ["HRD", "SUPERADMIN", "ADMIN", "ADMINISTRATOR", "DIREKTUR", "GM", "FINANCE"].includes(userRole);
+ const isHrd = ["HRD", "HRGA", "SUPERADMIN", "ADMIN", "ADMINISTRATOR", "DIREKTUR", "GM", "FINANCE"].includes(userRole);
  const isCreator = memo.dibuat_oleh && memo.dibuat_oleh.toLowerCase() === String(session?.nama || "").toLowerCase();
  const canDeleteDb = isHrd || isCreator;
 

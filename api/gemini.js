@@ -6,7 +6,7 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ success: false, error: 'Method not allowed' });
   }
 
-  const context = await requireFirebaseAuth(req, res, { roles: ['HRD', 'SUPERADMIN', 'GM', 'MANAGER'] });
+  const context = await requireFirebaseAuth(req, res, { roles: ['HRD', 'HRGA', 'SUPERADMIN', 'GM', 'MANAGER'] });
   if (!context) return;
   if (!enforceRateLimit(req, res, { namespace: 'gemini', key: context.user.uid, limit: 20, windowMs: 60 * 60_000 })) return;
   try { assertAllowedKeys(req.body || {}, ['prompt', 'model']); } catch (error) {

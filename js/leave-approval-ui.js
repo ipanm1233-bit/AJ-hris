@@ -27,7 +27,7 @@ import {
 } from "./leave-approval.mjs";
 import { applyLeaveApprovalStatus } from "./leave-approval-service.js";
 
-export const HRD_APPROVAL_ROLES = ["HRD", "ADMIN", "ADMINISTRATOR", "SUPERADMIN"];
+export const HRD_APPROVAL_ROLES = ["HRD", "HRGA", "ADMIN", "ADMINISTRATOR", "SUPERADMIN"];
 
 export function canManageLeaveApproval(session) {
 	return HRD_APPROVAL_ROLES.includes(String(session?.role || "").toUpperCase().trim());

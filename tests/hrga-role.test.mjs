@@ -111,6 +111,106 @@ test("popup morning brief memiliki to-do list berdeadline dan scheduler penginga
   assert.ok(firebaseConfig.includes('MORNING_BRIEF_TODOS: "morning_brief_todos"'));
 });
 
+test("founder-policy: identitas IPAN MAULANA dikenali konsisten di browser dan server", async () => {
+  const browser = await import("../js/founder-policy.mjs");
+  const server = require("../lib/founder-policy.js");
+  for (const mod of [browser, server]) {
+    assert.equal(mod.isFounderIdentity({ username: "IPAN" }), true);
+    assert.equal(mod.isFounderIdentity({ username: "ipan maulana" }), true);
+    assert.equal(mod.isFounderIdentity({ nik: "1112307980" }), true);
+    assert.equal(mod.isFounderIdentity({ nik: 150798 }), true);
+    assert.equal(mod.isFounderIdentity({ nama: "IPAN MAULANA" }), true);
+    assert.equal(mod.isFounderIdentity({ username: "IPAN", nik: "999" }), false);
+    assert.equal(mod.isFounderIdentity({ username: "IPAN2", nama: "Budi", nik: "123" }), false);
+    assert.equal(mod.isFounderKey("IPAN"), true);
+    assert.equal(mod.isFounderKey("150798"), true);
+    assert.equal(mod.isFounderKey("BUDI"), false);
+    assert.equal(mod.isFounderRecord({ id: "IPAN", role: "STAFF" }, "IPAN"), true);
+    assert.equal(mod.isFounderSession({ username: "IPAN", role: "STAFF", nik: "150798" }), true);
+    assert.equal(mod.isFounderSession({ username: "BUDI", role: "HRD", nik: "123" }), false);
+    assert.ok(mod.FOUNDER_PROTECTED_MESSAGE.includes("IPAN MAULANA"));
+  }
+});
+
+test("founder: server, sesi, dan login memaksa SUPERADMIN serta menolak perubahan akun/hak akses", () => {
+  const auth = read("../js/auth.js");
+  assert.ok(auth.includes("if (isFounderSession(parsed))"));
+  assert.ok(auth.includes('parsed.role = "SUPERADMIN";'));
+  assert.ok(auth.includes("if (isFounderSession(payload))"));
+  assert.ok(auth.includes('payload.role = "SUPERADMIN";'));
+  assert.ok(auth.includes('if (isFounderSession(session)) return MENU_CONFIG.slice();'));
+  assert.ok(auth.includes('if (!session || isFounderSession(session)) return null;'));
+  assert.ok(auth.includes('const rows = (isFounderSession(session) || [\'HRD\', \'HRGA\', \'SUPERADMIN\'].includes(role))'));
+  assert.ok(auth.includes("role: founder ? 'SUPERADMIN' : String(p.role || 'STAFF').toUpperCase(),"));
+
+  const security = read("../lib/security.js");
+  assert.ok(security.includes("return { ...profile, role: 'SUPERADMIN', active: true };"));
+  assert.ok(security.includes("&& !isFounderSession(user)"));
+
+  const adminUser = read("../api/admin-user.js");
+  assert.ok(adminUser.includes("FOUNDER_PROTECTED_MESSAGE"));
+  assert.ok(adminUser.includes("isFounderRecord(existing, username)"));
+
+  const login = read("../api/auth-login.js");
+  assert.ok(login.includes("function applyFounderAccess(profile)"));
+  assert.ok(login.includes("role: 'SUPERADMIN', active: true, status_akun: 'AKTIF'"));
+
+  const google = read("../handlers/auth-google.js");
+  assert.ok(google.includes("const founder = isFounderIdentity({ username, nik, nama, id: userId });"));
+  assert.ok(google.includes("role: founder ? 'SUPERADMIN'"));
+});
+
+test("founder: UI pengaturan mengunci akun & hak akses founder dan rules melindunginya", () => {
+  const pengaturan = read("../js/views/pengaturan.js");
+  assert.ok(pengaturan.includes("FOUNDER_PROTECTED_MESSAGE"));
+  assert.ok(pengaturan.includes("if ((existing && isFounderRecord(existing, existing.id)) || isFounderRecord(payload))"));
+  assert.ok(pengaturan.includes("if (isSelectedFounder())"));
+  assert.ok(pengaturan.includes("applyFounderLock(founderTarget);"));
+  assert.ok(pengaturan.includes("applyFormFounderLock(true);"));
+  assert.ok(pengaturan.includes("const mergeableUsers = allUsers.filter(user => !isFounderRecord(user, user.id));"));
+
+  const html = read("../views/pengaturan.html");
+  assert.ok(html.includes('id="rbac-founder-lock"'));
+  assert.ok(html.includes('id="rbac-form-founder-lock"'));
+
+  const rules = read("../firestore.rules");
+  assert.ok(rules.includes("function isFounderToken()"));
+  assert.ok(rules.includes("function founderString(value)"));
+  assert.ok(rules.includes("function isFounderData(data)"));
+  assert.ok(rules.includes("allow create: if isHrd() && !founderString(id) && !isFounderData(request.resource.data);"));
+  assert.ok(rules.includes("allow update: if isHrd() && !founderString(id)"));
+  assert.ok(rules.includes("allow delete: if isHrd() && !founderString(id) && !isFounderData(resource.data);"));
+  assert.ok(rules.includes("function role() { return signedIn() ? (isFounderToken() ? 'SUPERADMIN' : request.auth.token.get('role', 'STAFF')) : 'ANONYMOUS'; }"));
+
+  const storage = read("../storage.rules");
+  assert.ok(storage.includes("function isFounderToken()"));
+  assert.ok(storage.includes("function isHrd() { return role() in ['HRD', 'HRGA', 'SUPERADMIN']; }"));
+});
+
+test("HRGA diselaraskan di komponen, pencarian, scope, dan akses server lintas cabang", () => {
+  const components = read("../js/components.js");
+  assert.ok(components.includes('["HRD", "SUPERADMIN"].includes(String(_crudSession?.role || "").toUpperCase())'));
+  assert.ok(components.includes('|| String(_crudSession?.role || "").toUpperCase() === "HRGA"'));
+  assert.ok(components.includes('const isHrd = ["HRD", "HRGA", "SUPERADMIN", "ADMIN"].includes((session?.role || "").toUpperCase());'));
+
+  const globalSearch = read("../js/global-search.js");
+  assert.ok(globalSearch.includes('roles: ["HRD", "HRGA", "SUPERADMIN"]'));
+  assert.ok(globalSearch.includes('const isHrdRole = ["HRD", "HRGA", "SUPERADMIN"].includes(userRole);'));
+
+  const leaveScope = read("../js/leave-scope.mjs");
+  assert.ok(leaveScope.includes("const CENTRAL_LEAVE_ROLES = new Set(['HRD', 'HRGA', 'SUPERADMIN', 'DIREKTUR', 'GM']);"));
+
+  const salesTrack = read("../js/views/sales-track.js");
+  assert.ok(salesTrack.includes('const isSuperOrHrd = ["SUPERADMIN", "ADMIN", "HRD", "HRGA", "DIREKTUR", "DIRECTOR", "GM"].includes(userRole);'));
+  assert.ok(salesTrack.includes("const resolveSalesBranch ="));
+
+  const salesAccess = read("../lib/sales-tracking-access.js");
+  assert.ok(salesAccess.includes("const PRIVILEGED = new Set(['HRD', 'HRGA', 'SUPERADMIN', 'ADMIN', 'DIREKTUR', 'DIRECTOR', 'GM']);"));
+
+  const trainingAccess = read("../lib/training-access.js");
+  assert.ok(trainingAccess.includes("const HRD = ['HRD', 'HRGA', 'SUPERADMIN'];"));
+});
+
 test("asset version dinaikkan agar modul baru tidak tertahan cache", () => {
   const app = read("../js/app.js");
   const index = read("../index.html");

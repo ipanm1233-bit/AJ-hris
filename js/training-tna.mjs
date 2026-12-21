@@ -183,7 +183,7 @@ export function participantMatchesSession(participant = {}, session = {}) {
     [participant.email, session.email]
   ];
   if (identityPairs.some(([left, right]) => normalizeToken(left) && normalizeToken(left) === normalizeToken(right))) return true;
-  const privilegedSelfPreview = ['HRD', 'SUPERADMIN'].includes(normalizeToken(session.role))
+  const privilegedSelfPreview = ['HRD', 'HRGA', 'SUPERADMIN'].includes(normalizeToken(session.role))
     && normalizeToken(participant.nama)
     && normalizeToken(participant.nama) === normalizeToken(session.nama);
   if (privilegedSelfPreview) return true;

@@ -1,6 +1,6 @@
 import { employeeIsActive } from "./master-employee-dashboard.mjs";
 
-const CENTRAL_LEAVE_ROLES = new Set(['HRD', 'SUPERADMIN', 'DIREKTUR', 'GM']);
+const CENTRAL_LEAVE_ROLES = new Set(['HRD', 'HRGA', 'SUPERADMIN', 'DIREKTUR', 'GM']);
 
 /**
  * Karyawan yang boleh tampil di layar cuti: status aktif menurut aturan yang

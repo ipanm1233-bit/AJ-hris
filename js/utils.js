@@ -6178,7 +6178,7 @@ export async function getTargetsForRole(role, namaKaryawan = "") {
       // Fallback aman jika atasan belum diset: kirim ke role HRD / Superadmin saja
       const fallbackApprovers = allUsers.filter(u => {
         const r = (u.role || "").toUpperCase().trim();
-        return r === "HRD" || r === "SUPERADMIN";
+        return r === "HRD" || r === "HRGA" || r === "SUPERADMIN";
       });
 
       if (fallbackApprovers.length > 0) {
@@ -6400,7 +6400,10 @@ export async function getTargetsForRole(role, namaKaryawan = "") {
     }
 
     // Fallback aman terakhir jika tidak ada satupun yang cocok
-    const fallbackUsers = allUsers.filter(u => (u.role || "").toUpperCase().trim() === "HRD" || (u.role || "").toUpperCase().trim() === "SUPERADMIN");
+    const fallbackUsers = allUsers.filter(u => {
+      const r = (u.role || "").toUpperCase().trim();
+      return r === "HRD" || r === "HRGA" || r === "SUPERADMIN";
+    });
     return fallbackUsers.map(enrichTarget).filter(Boolean);
 
   } catch (error) {
