@@ -23,7 +23,7 @@ import {
   normalizeDateOnly,
 } from "./employee-dates.mjs";
 
-export const MORNING_BRIEF_ROLES = Object.freeze(["HRD", "HRGA"]);
+export const MORNING_BRIEF_ROLES = Object.freeze(["HRD", "HRGA", "SUPERADMIN"]);
 export const MORNING_BRIEF_ALL_SECTIONS = Object.freeze([
   "leave",
   "celebrations",
@@ -35,6 +35,7 @@ export const MORNING_BRIEF_ALL_SECTIONS = Object.freeze([
 export const MORNING_BRIEF_ROLE_SECTIONS = Object.freeze({
   HRD: Object.freeze(["leave", "celebrations"]),
   HRGA: MORNING_BRIEF_ALL_SECTIONS,
+  SUPERADMIN: MORNING_BRIEF_ALL_SECTIONS,
 });
 
 export const CONTRACT_DUE_WINDOW_DAYS = 60;

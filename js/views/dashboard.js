@@ -1253,11 +1253,12 @@ function renderMorningBriefBody(session, data) {
  const firstName = String(session?.nama || session?.username || "Tim").split(" ")[0] || "Tim";
  const sections = data.sections || [];
  const parts = [];
+ // Afirmasi pagi selalu paling atas agar langsung terbaca saat popup dibuka.
+ if (sections.includes("affirmation")) parts.push(renderMorningBriefAffirmationSection(data));
  if (sections.includes("leave")) parts.push(renderMorningBriefLeaveSection(data));
  if (sections.includes("celebrations")) parts.push(renderMorningBriefCelebrationsSection(data));
  if (sections.includes("contracts")) parts.push(renderMorningBriefContractsSection(data));
  if (sections.includes("vehicles")) parts.push(renderMorningBriefVehiclesSection(data));
- if (sections.includes("affirmation")) parts.push(renderMorningBriefAffirmationSection(data));
  if (sections.includes("todos")) parts.push(renderMorningBriefTodosSection(data));
  const intro = sections.includes("todos")
   ? `Ringkasan cuti, momen spesial, kontrak, kendaraan, afirmasi pagi, dan to-do list berdeadline untuk tim ${role}.`

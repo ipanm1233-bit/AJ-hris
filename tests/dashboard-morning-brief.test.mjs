@@ -46,12 +46,13 @@ function createMemoryStorage(initial = {}) {
   };
 }
 
-test("morning brief hanya untuk role HRD dan HRGA", () => {
-  assert.deepEqual(MORNING_BRIEF_ROLES, ["HRD", "HRGA"]);
+test("morning brief untuk role HRD, HRGA, dan SUPERADMIN (termasuk founder)", () => {
+  assert.deepEqual(MORNING_BRIEF_ROLES, ["HRD", "HRGA", "SUPERADMIN"]);
   assert.equal(isMorningBriefRole("HRD"), true);
   assert.equal(isMorningBriefRole("hrga"), true);
   assert.equal(isMorningBriefRole("  Hrga  "), true);
-  assert.equal(isMorningBriefRole("SUPERADMIN"), false);
+  assert.equal(isMorningBriefRole("SUPERADMIN"), true);
+  assert.equal(isMorningBriefRole("superadmin"), true);
   assert.equal(isMorningBriefRole("GM"), false);
   assert.equal(isMorningBriefRole("KARYAWAN"), false);
   assert.equal(isMorningBriefRole(""), false);
@@ -59,13 +60,14 @@ test("morning brief hanya untuk role HRD dan HRGA", () => {
   assert.equal(normalizeMorningBriefRole(" hrd "), "HRD");
 });
 
-test("popup HRD hanya memuat cuti & momen spesial, sedangkan HRGA memuat semua bagian", () => {
+test("popup HRD hanya memuat cuti & momen spesial, sedangkan HRGA & SUPERADMIN memuat semua bagian", () => {
   const allSections = ["leave", "celebrations", "contracts", "vehicles", "affirmation", "todos"];
   assert.deepEqual(getMorningBriefSections("HRD"), ["leave", "celebrations"]);
   assert.deepEqual(getMorningBriefSections("hrd"), ["leave", "celebrations"]);
   assert.deepEqual(getMorningBriefSections("HRGA"), allSections);
   assert.deepEqual(getMorningBriefSections("hrga"), allSections);
-  assert.deepEqual(getMorningBriefSections("SUPERADMIN"), []);
+  assert.deepEqual(getMorningBriefSections("SUPERADMIN"), allSections);
+  assert.deepEqual(getMorningBriefSections("superadmin"), allSections);
   assert.deepEqual(getMorningBriefSections(undefined), []);
 });
 
@@ -235,6 +237,29 @@ test("buildMorningBriefData: HRD hanya cuti & celebrations, HRGA memuat semuanya
   assert.ok(hrga.affirmation.length > 0);
   assert.equal(hrga.todos.length, 1);
   assert.equal(hrga.todos[0].title, "Kirim laporan");
+
+  const superadmin = buildMorningBriefData({ role: "SUPERADMIN", dateKey: "2026-12-18", employees, leaves, vehicles, todos });
+  assert.deepEqual(superadmin.sections, ["leave", "celebrations", "contracts", "vehicles", "affirmation", "todos"]);
+  assert.ok(superadmin.affirmation.length > 0);
+  assert.equal(superadmin.contractsDue.length, 1);
+  assert.equal(superadmin.vehicleRenewals.length, 3);
+  assert.equal(superadmin.todos.length, 1);
+});
+
+test("afirmasi pagi diletakkan paling atas di popup morning brief", () => {
+  const js = fs.readFileSync("js/views/dashboard.js", "utf8");
+  const start = js.indexOf("function renderMorningBriefBody");
+  const end = js.indexOf("function openMorningBriefModal", start);
+  assert.ok(start > -1 && end > start);
+  const body = js.slice(start, end);
+  const affirmationIdx = body.indexOf('sections.includes("affirmation")');
+  const leaveIdx = body.indexOf('sections.includes("leave")');
+  const celebrationsIdx = body.indexOf('sections.includes("celebrations")');
+  const contractsIdx = body.indexOf('sections.includes("contracts")');
+  const vehiclesIdx = body.indexOf('sections.includes("vehicles")');
+  const todosIdx = body.indexOf('sections.includes("todos")');
+  assert.ok(affirmationIdx > -1, "bagian afirmasi harus ada di popup");
+  assert.ok(affirmationIdx < leaveIdx && affirmationIdx < celebrationsIdx && affirmationIdx < contractsIdx && affirmationIdx < vehiclesIdx && affirmationIdx < todosIdx);
 });
 
 test("penutupan popup tersimpan di memori per pengguna dan per tanggal WIB, reload memunculkan lagi", async () => {
