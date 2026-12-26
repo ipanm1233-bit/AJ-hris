@@ -670,12 +670,18 @@ export async function mount(container, { session }) {
           const jatahTahunanLama = (explicitTahunanLama !== undefined && explicitTahunanLama !== null && explicitTahunanLama !== "")
             ? toNumber(explicitTahunanLama)
             : getAutoJatahTahunan(emp, closingYearRef);
-          const used = terpakaiTahunLalu[emp.nama_karyawan] || { Tahunan: 0, Akumulasi: 0 };
+          const usedEntry = terpakaiTahunLalu[emp.nama_karyawan];
+          const used = usedEntry || { Tahunan: 0, Akumulasi: 0 };
+          const hasUsedHistory = Boolean(usedEntry);
 
           const sisaLaluManual = emp.sisa_cuti_tahun_lalu;
           const adaInputManual = sisaLaluManual !== undefined && sisaLaluManual !== null && sisaLaluManual !== "";
           const sisaTahunanAktual = Math.max(jatahTahunanLama - used.Tahunan, 0);
-          const totalSisaUntukCarry = adaInputManual ? toNumber(sisaLaluManual) : sisaTahunanAktual;
+          // Sisa cuti tahunan aktual (jatah - pemakaian) selalu menjadi dasar
+          // carryover; sisa_cuti_tahun_lalu hanya fallback bila belum ada riwayat.
+          const totalSisaUntukCarry = hasUsedHistory
+            ? sisaTahunanAktual
+            : (adaInputManual ? toNumber(sisaLaluManual) : sisaTahunanAktual);
 
           // Sama seperti reset di menu Cuti: karyawan yang belum genap 1 tahun
           // atau masih bertumbuh selama tahun kuota tidak dikunci eksplisit.

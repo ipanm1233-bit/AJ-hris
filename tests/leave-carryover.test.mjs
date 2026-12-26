@@ -4,7 +4,10 @@ import { readFileSync } from "node:fs";
 import {
   getCarryoverRateFromMonths,
   getCarryoverRate,
+  parseExpiredDate,
   parseExpiredYear,
+  resolveCarryoverExpiry,
+  isCarryoverExpired,
   getCarryoverManualFlag,
   computeCarryoverFromLeftover,
   resolveCarryoverQuota
@@ -12,6 +15,17 @@ import {
 
 const END_2027 = new Date(2027, 11, 31);
 const SENIOR = { tanggal_join: "2018-03-01", jatah_cuti_tahunan: 12 };
+const HELMI = {
+  nama_karyawan: "HELMI PRASTIAN",
+  nik: "1111012750",
+  tanggal_join: "2010-11-11",
+  status_karyawan: "PKWTT",
+  jatah_cuti_tahunan: 16,
+  jatah_cuti_khusus: 4,
+  jatah_cuti_akumulasi: 0,
+  sisa_cuti_tahun_lalu: 8,
+  cuti_akumulasi_expired: "30 Juni 2027"
+};
 
 test("persentase carryover mengikuti masa kerja: <3 th 0%, 3-<5 th 50%, >=5 th 100%", () => {
   assert.equal(getCarryoverRateFromMonths(null), 0);
@@ -47,6 +61,29 @@ test("parseExpiredYear membaca tahun kedaluwarsa dari teks/Date/Timestamp", () =
   assert.equal(parseExpiredYear(""), null);
   assert.equal(parseExpiredYear(null), null);
   assert.equal(parseExpiredYear("tanpa tahun"), null);
+});
+
+test("parseExpiredDate, resolveCarryoverExpiry, dan isCarryoverExpired membaca batas kedaluwarsa", () => {
+  const parsed = parseExpiredDate("30 Juni 2027");
+  assert.equal(parsed.getFullYear(), 2027);
+  assert.equal(parsed.getMonth(), 5);
+  assert.equal(parsed.getDate(), 30);
+  assert.equal(parseExpiredDate("2028-06-30").getFullYear(), 2028);
+  assert.equal(parseExpiredDate("30/06/2029").getFullYear(), 2029);
+  assert.equal(parseExpiredDate(""), null);
+
+  // Default sesuai SK: 30 Juni tahun kuota.
+  assert.equal(resolveCarryoverExpiry({}, 2026).label, "30 Juni 2026");
+  // Tanggal kustom HRD dipakai bila tahunnya sama dengan tahun kuota.
+  assert.equal(resolveCarryoverExpiry({ cuti_akumulasi_expired: "15 Mei 2027" }, 2027).label, "15 Mei 2027");
+  // Tanggal untuk tahun lain (mis. siklus berikutnya) tidak menimpa tahun kuota ini.
+  assert.equal(resolveCarryoverExpiry({ cuti_akumulasi_expired: "30 Juni 2027" }, 2026).label, "30 Juni 2026");
+
+  const emp = { cuti_akumulasi_expired: "30 Juni 2026" };
+  assert.equal(isCarryoverExpired(emp, 2026, new Date(2026, 5, 29, 23, 59, 59)), false);
+  assert.equal(isCarryoverExpired(emp, 2026, new Date(2026, 5, 30, 23, 59, 59)), false);
+  assert.equal(isCarryoverExpired(emp, 2026, new Date(2026, 6, 1, 0, 0, 0)), true);
+  assert.equal(isCarryoverExpired(emp, 2026, "2026-12-26"), true);
 });
 
 test("getCarryoverManualFlag membedakan manual true / otomatis false / data lama null", () => {
@@ -96,14 +133,15 @@ test("2027 otomatis dari sisa cuti tahunan 2026 (rate 100% / 50% / 0%)", () => {
   assert.equal(juniorResult.jatahAkumulasi, 0);
 });
 
-test("jatah_cuti_akumulasi: 0 default tidak memblokir basis manual sisa_cuti_tahun_lalu maupun hitungan otomatis", () => {
+test("sisa_cuti_tahun_lalu hanya fallback; bila riwayat cuti tersedia sisa tahunan aktual yang menang", () => {
   const emp = {
     ...SENIOR,
     sisa_cuti_tahun_lalu: 3,
     jatah_cuti_akumulasi: 0,
     cuti_akumulasi_expired: "30 Juni 2027"
   };
-  const fromBasis = resolveCarryoverQuota({
+  // Riwayat cuti tersedia: sisa tahunan aktual 2026 = 12 - 4 = 8 (bukan angka lama 3).
+  const fromHistory = resolveCarryoverQuota({
     emp,
     targetYear: 2027,
     nowYear: 2026,
@@ -111,6 +149,18 @@ test("jatah_cuti_akumulasi: 0 default tidak memblokir basis manual sisa_cuti_tah
     prevYearQuota: 12,
     prevYearUsedTahunan: 4,
     hasLeaveHistory: true
+  });
+  assert.deepEqual(fromHistory, { jatahAkumulasi: 8, source: "auto" });
+
+  // Tanpa riwayat cuti (fallback): basis manual sisa_cuti_tahun_lalu tetap dipakai.
+  const fromBasis = resolveCarryoverQuota({
+    emp,
+    targetYear: 2027,
+    nowYear: 2026,
+    rate: getCarryoverRate(emp, END_2027),
+    prevYearQuota: 12,
+    prevYearUsedTahunan: null,
+    hasLeaveHistory: false
   });
   assert.deepEqual(fromBasis, { jatahAkumulasi: 3, source: "manual-basis" });
 
@@ -171,6 +221,7 @@ test("angka akumulasi tersimpan > 0 lama dihormati untuk tahun kedaluwarsanya sa
     emp,
     targetYear: 2028,
     nowYear: 2028,
+    refDate: new Date(2028, 0, 15),
     rate: getCarryoverRate(emp, new Date(2028, 11, 31)),
     prevYearQuota: 12,
     prevYearUsedTahunan: 3,
@@ -219,12 +270,140 @@ test("kunci manual HRD (jatah_cuti_akumulasi_manual) hanya berlaku untuk tahun y
     emp,
     targetYear: 2028,
     nowYear: 2028,
+    refDate: new Date(2028, 0, 15),
     rate: 1,
     prevYearQuota: 12,
     prevYearUsedTahunan: 2,
     hasLeaveHistory: true
   });
   assert.deepEqual(next, { jatahAkumulasi: 10, source: "auto" });
+});
+
+test("kasus HELMI PRASTIAN: carryover 2026 hangus setelah 30 Juni; 2027 = sisa tahunan 2026 (16 - 9 = 7), bukan basis lama 8", () => {
+  const rate2027 = getCarryoverRate(HELMI, END_2027);
+  assert.equal(rate2027, 1, "masa kerja > 5 tahun -> carryover 100%");
+
+  // 2026: sebelum/saat 30 Juni 2026 masih berlaku (sisa tahunan 2025 = 16 - 0 = 16).
+  const beforeExpiry = resolveCarryoverQuota({
+    emp: HELMI,
+    targetYear: 2026,
+    nowYear: 2026,
+    rate: 1,
+    prevYearQuota: 16,
+    prevYearUsedTahunan: 0,
+    hasLeaveHistory: true,
+    refDate: new Date(2026, 5, 30, 23, 59, 59)
+  });
+  assert.deepEqual(beforeExpiry, { jatahAkumulasi: 16, source: "auto" });
+
+  // 2026: setelah 30 Juni 2026 hangus (bukan 16 / sisa 13.5 lagi).
+  const afterExpiry = resolveCarryoverQuota({
+    emp: HELMI,
+    targetYear: 2026,
+    nowYear: 2026,
+    rate: 1,
+    prevYearQuota: 16,
+    prevYearUsedTahunan: 0,
+    hasLeaveHistory: true,
+    refDate: new Date(2026, 6, 1, 0, 0, 0)
+  });
+  assert.deepEqual(afterExpiry, { jatahAkumulasi: 0, source: "expired" });
+
+  const todayCheck = resolveCarryoverQuota({
+    emp: HELMI,
+    targetYear: 2026,
+    nowYear: 2026,
+    rate: 1,
+    prevYearQuota: 16,
+    prevYearUsedTahunan: 0,
+    hasLeaveHistory: true,
+    refDate: new Date(2026, 11, 26)
+  });
+  assert.deepEqual(todayCheck, { jatahAkumulasi: 0, source: "expired" });
+
+  // 2027: riwayat cuti 2026 tersedia -> sisa tahunan aktual 16 - 9 = 7 menang
+  // atas sisa_cuti_tahun_lalu lama (8). Tanggal cuti Jan 2027 belum kedaluwarsa.
+  const y2027 = resolveCarryoverQuota({
+    emp: HELMI,
+    targetYear: 2027,
+    nowYear: 2026,
+    rate: rate2027,
+    prevYearQuota: 16,
+    prevYearUsedTahunan: 9,
+    hasLeaveHistory: true,
+    refDate: new Date(2027, 0, 15)
+  });
+  assert.deepEqual(y2027, { jatahAkumulasi: 7, source: "auto" });
+
+  // 2027: setelah 30 Juni 2027 hangus.
+  const y2027Expired = resolveCarryoverQuota({
+    emp: HELMI,
+    targetYear: 2027,
+    nowYear: 2027,
+    rate: rate2027,
+    prevYearQuota: 16,
+    prevYearUsedTahunan: 9,
+    hasLeaveHistory: true,
+    refDate: new Date(2027, 6, 1)
+  });
+  assert.deepEqual(y2027Expired, { jatahAkumulasi: 0, source: "expired" });
+
+  // 2028 berantai dari sisa cuti tahunan 2027 (16 - 4 = 12), bukan dari carryover hangus.
+  const y2028 = resolveCarryoverQuota({
+    emp: HELMI,
+    targetYear: 2028,
+    nowYear: 2027,
+    rate: getCarryoverRate(HELMI, new Date(2028, 11, 31)),
+    prevYearQuota: 16,
+    prevYearUsedTahunan: 4,
+    hasLeaveHistory: true,
+    refDate: new Date(2028, 0, 10)
+  });
+  assert.deepEqual(y2028, { jatahAkumulasi: 12, source: "auto" });
+});
+
+test("kedaluwarsa juga menghanguskan kuota manual HRD dan angka tersimpan", () => {
+  const locked = {
+    ...SENIOR,
+    jatah_cuti_akumulasi: 10,
+    jatah_cuti_akumulasi_manual: true,
+    jatah_cuti_akumulasi_tahun: 2026,
+    cuti_akumulasi_expired: "30 Juni 2026"
+  };
+  const whileValid = resolveCarryoverQuota({
+    emp: locked,
+    targetYear: 2026,
+    nowYear: 2026,
+    rate: 1,
+    prevYearQuota: 12,
+    prevYearUsedTahunan: 0,
+    hasLeaveHistory: true,
+    refDate: new Date(2026, 5, 29)
+  });
+  assert.deepEqual(whileValid, { jatahAkumulasi: 10, source: "manual" });
+
+  const expired = resolveCarryoverQuota({
+    emp: locked,
+    targetYear: 2026,
+    nowYear: 2026,
+    rate: 1,
+    prevYearQuota: 12,
+    prevYearUsedTahunan: 0,
+    hasLeaveHistory: true,
+    refDate: new Date(2026, 6, 1)
+  });
+  assert.deepEqual(expired, { jatahAkumulasi: 0, source: "expired" });
+
+  // Tanpa riwayat cuti pun angka tersimpan tetap hangus setelah kedaluwarsa.
+  const storedExpired = resolveCarryoverQuota({
+    emp: locked,
+    targetYear: 2026,
+    nowYear: 2026,
+    rate: 1,
+    hasLeaveHistory: false,
+    refDate: new Date(2026, 6, 1)
+  });
+  assert.deepEqual(storedExpired, { jatahAkumulasi: 0, source: "expired" });
 });
 
 test("penanda manual false mengembalikan ke hitungan otomatis dan mengabaikan angka tersimpan", () => {
@@ -324,6 +503,8 @@ test("integrasi getCalculatedJatahCuti & halaman cuti memakai carryover tahunan 
   );
   assert.ok(fn.includes("getCarryoverRate(emp, new Date(activeYear, 11, 31))"), "persentase memakai masa kerja akhir tahun kuota");
   assert.ok(fn.includes("resolveCarryoverQuota({"), "kuota carryover memakai helper murni");
+  assert.ok(fn.includes("const carryoverRefDate = parsedRefDate"), "tanggal acuan kedaluwarsa wajib tersedia");
+  assert.ok(fn.includes("refDate: carryoverRefDate"), "getCalculatedJatahCuti wajib meneruskan tanggal acuan untuk cek kedaluwarsa");
   assert.ok(!fn.includes("hasExplicitAkumulasi"), "angka akumulasi tersimpan tidak boleh memblokir carryover otomatis");
 
   // Hitungan saldo cetak wajib membawa riwayat cuti tahun sebelumnya.
@@ -348,6 +529,7 @@ test("integrasi getCalculatedJatahCuti & halaman cuti memakai carryover tahunan 
   assert.ok(cuti.includes("jatah_cuti_akumulasi_manual: true"), "reset tahunan mengunci snapshot carryover untuk tahun target");
   assert.ok(cuti.includes("jatah_cuti_akumulasi_tahun: nextYear"), "kunci reset memakai tahun kuota berikutnya");
   assert.ok(cuti.includes("jatah_cuti_akumulasi_manual: false"), "ubah basis sisa tahun lalu mengembalikan ke otomatis");
+  assert.ok(cuti.includes("sisa = getSisa(k, ctx.targetYear, ctx.refDate)"), "cek saldo memakai tanggal acuan tab agar carryover kedaluwarsa terdeteksi");
 
   const manajemenCuti = readFileSync(new URL("../js/views/manajemen-cuti.js", import.meta.url), "utf-8");
   assert.ok(manajemenCuti.includes("jatah_cuti_akumulasi_manual: true"));

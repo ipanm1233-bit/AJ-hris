@@ -12,13 +12,17 @@
  *   dihitung otomatis dari sisa cuti tahunan tahun sebelumnya
  *   (jatah tahunan - pemakaian cuti tahunan) sehingga langsung terupdate
  *   mengikuti riwayat cuti terbaru tanpa perlu klik reset tahunan.
+ * - Carryover yang sudah melewati batas kedaluwarsa (default 30 Juni tahun
+ *   kuota, atau tanggal pada `cuti_akumulasi_expired` bila tahunnya sama)
+ *   hangus: kuota dan sisa carryover menjadi 0 sehingga tidak bisa dipakai.
  *
  * Input manual HRD tetap dihormati:
  * - `jatah_cuti_akumulasi` + penanda `jatah_cuti_akumulasi_manual: true`
  *   (opsional `jatah_cuti_akumulasi_tahun`) mengunci kuota carryover untuk
  *   tahun tersebut.
- * - `sisa_cuti_tahun_lalu` menjadi basis manual untuk tahun yang ditunjukkan
- *   `cuti_akumulasi_expired` (atau tahun berjalan bila tanggal kosong).
+ * - `sisa_cuti_tahun_lalu` menjadi basis manual HANYA bila riwayat cuti
+ *   tahunan belum tersedia (fallback). Bila riwayat cuti tersedia, sisa
+ *   cuti tahunan aktual tahun sebelumnya selalu menjadi dasar perhitungan.
  * - Penanda `jatah_cuti_akumulasi_manual: false` berarti kuota kembali
  *   dihitung otomatis (nilai tersimpan tidak dianggap manual).
  *
@@ -28,6 +32,24 @@
 import { monthsSinceJoin } from "./leave-entitlement.mjs";
 
 const YEAR_PATTERN = /\b(19|20)\d{2}\b/;
+const MONTH_NAMES = {
+  januari: 0, jan: 0,
+  februari: 1, feb: 1,
+  maret: 2, mar: 2,
+  april: 3, apr: 3,
+  mei: 4, may: 4,
+  juni: 5, jun: 5,
+  juli: 6, jul: 6,
+  agustus: 7, agu: 7, agt: 7, aug: 7,
+  september: 8, sep: 8, sept: 8,
+  oktober: 9, okt: 9, oct: 9,
+  november: 10, nov: 10,
+  desember: 11, des: 11, dec: 11
+};
+const MONTH_LABELS = [
+  "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+  "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+];
 
 function toNumberOrNull(value) {
   if (value === undefined || value === null || value === "") return null;
@@ -56,20 +78,49 @@ export function getCarryoverRate(emp = {}, refDate = new Date()) {
   return getCarryoverRateFromMonths(monthsSinceJoin(emp, refDate));
 }
 
-/** Mengambil tahun dari teks tanggal kedaluwarsa, mis. "30 Juni 2027" -> 2027. */
-export function parseExpiredYear(value) {
+/** Membaca tanggal kedaluwarsa dari teks Indonesia/ISO, Date, atau Firestore Timestamp. */
+export function parseExpiredDate(value) {
   if (value === undefined || value === null || value === "") return null;
   if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? null : value.getFullYear();
+    return Number.isNaN(value.getTime()) ? null : new Date(value.getTime());
   }
   if (typeof value === "object" && typeof value.toDate === "function") {
     try {
       const d = value.toDate();
-      return d instanceof Date && !Number.isNaN(d.getTime()) ? d.getFullYear() : null;
+      return d instanceof Date && !Number.isNaN(d.getTime()) ? new Date(d.getTime()) : null;
     } catch {
       return null;
     }
   }
+  const text = String(value).trim();
+  if (!text) return null;
+  const iso = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (iso) {
+    const d = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  const named = text.match(/^(\d{1,2})[\s/.-]+([A-Za-z]+)[\s/.-]+(\d{4})$/);
+  if (named) {
+    const month = MONTH_NAMES[named[2].toLowerCase()];
+    if (month !== undefined) {
+      const d = new Date(Number(named[3]), month, Number(named[1]));
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+  }
+  const dmy = text.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+  if (dmy) {
+    const d = new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]));
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  const parsed = Date.parse(text);
+  return Number.isNaN(parsed) ? null : new Date(parsed);
+}
+
+/** Mengambil tahun dari teks tanggal kedaluwarsa, mis. "30 Juni 2027" -> 2027. */
+export function parseExpiredYear(value) {
+  if (value === undefined || value === null || value === "") return null;
+  const date = parseExpiredDate(value);
+  if (date) return date.getFullYear();
   const text = String(value).trim();
   if (!text) return null;
   const match = text.match(YEAR_PATTERN);
@@ -77,6 +128,37 @@ export function parseExpiredYear(value) {
   const n = Number(text);
   if (Number.isInteger(n) && n >= 1900 && n <= 2200) return n;
   return null;
+}
+
+/**
+ * Batas kedaluwarsa carryover untuk satu tahun kuota.
+ * Default sesuai SK: 30 Juni tahun kuota (mis. kuota 2026 hangus 30 Juni 2026,
+ * kuota 2027 hangus 30 Juni 2027). Bila `cuti_akumulasi_expired` berisi tahun
+ * yang sama dengan tahun kuota, tanggal kustom HRD dipakai.
+ */
+export function resolveCarryoverExpiry(emp = {}, targetYear) {
+  const year = toIntegerOrNull(targetYear);
+  if (year === null) return null;
+  const parsed = parseExpiredDate(emp?.cuti_akumulasi_expired);
+  let date;
+  if (parsed && parsed.getFullYear() === year) {
+    date = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate(), 23, 59, 59, 999);
+  } else {
+    date = new Date(year, 5, 30, 23, 59, 59, 999);
+  }
+  return {
+    date,
+    label: `${date.getDate()} ${MONTH_LABELS[date.getMonth()]} ${date.getFullYear()}`
+  };
+}
+
+/** Apakah carryover untuk tahun kuota sudah kedaluwarsa pada tanggal acuan? */
+export function isCarryoverExpired(emp = {}, targetYear, refDate = new Date()) {
+  const expiry = resolveCarryoverExpiry(emp, targetYear);
+  if (!expiry) return false;
+  const ref = refDate instanceof Date ? refDate : (parseExpiredDate(refDate) || new Date(refDate));
+  if (!ref || Number.isNaN(ref.getTime())) return false;
+  return ref.getTime() > expiry.date.getTime();
 }
 
 /**
@@ -114,6 +196,9 @@ export function computeCarryoverFromLeftover(prevYearQuota, prevYearUsedTahunan,
  * @param {number|null} [opts.prevYearQuota] Jatah cuti tahunan tahun sebelumnya.
  * @param {number|null} [opts.prevYearUsedTahunan] Pemakaian cuti tahunan tahun sebelumnya.
  * @param {boolean} [opts.hasLeaveHistory] Apakah data riwayat cuti tersedia.
+ * @param {Date|string|number|null} [opts.refDate] Tanggal acuan pengecekan
+ *   kedaluwarsa (mis. tanggal cuti yang dipilih atau hari ini). Bila kosong,
+ *   dipakai akhir tahun `nowYear` agar hasil tetap deterministik.
  * @returns {{ jatahAkumulasi: number, source: string }}
  */
 export function resolveCarryoverQuota({
@@ -123,7 +208,8 @@ export function resolveCarryoverQuota({
   rate = 0,
   prevYearQuota = null,
   prevYearUsedTahunan = null,
-  hasLeaveHistory = false
+  hasLeaveHistory = false,
+  refDate = null
 } = {}) {
   const year = toIntegerOrNull(targetYear);
   if (year === null) return { jatahAkumulasi: 0, source: "none" };
@@ -139,6 +225,17 @@ export function resolveCarryoverQuota({
   const basisYear = expiredYear ?? currentYear;
   const manualYear = toIntegerOrNull(emp?.jatah_cuti_akumulasi_tahun) ?? storedYear;
 
+  // 0. Carryover yang sudah melewati tanggal kedaluwarsa hangus total, baik
+  //    nilai otomatis, tersimpan, maupun kunci manual HRD. Tahun berikutnya
+  //    tetap dihitung dari sisa cuti tahunan tahun sebelumnya (bukan dari
+  //    carryover yang sudah hangus ini).
+  const expiryRefDate = (refDate !== null && refDate !== undefined)
+    ? refDate
+    : new Date(currentYear, 11, 31, 23, 59, 59, 999);
+  if (isCarryoverExpired(emp, year, expiryRefDate)) {
+    return { jatahAkumulasi: 0, source: "expired" };
+  }
+
   // 1. Kuota manual HRD yang dikunci untuk tahun kuota yang bersangkutan.
   if (flag === true && explicit !== null && year === manualYear) {
     return { jatahAkumulasi: Math.max(0, explicit), source: "manual" };
@@ -151,7 +248,21 @@ export function resolveCarryoverQuota({
     return { jatahAkumulasi: explicit, source: "stored" };
   }
 
-  // 3. Basis manual "Sisa Cuti Tahun Lalu" untuk siklus yang sedang disiapkan.
+  // 3. Otomatis dari sisa cuti tahunan tahun sebelumnya (sumber utama).
+  //    Riwayat cuti aktual selalu menang atas angka lama `sisa_cuti_tahun_lalu`
+  //    agar kuota 2027 = sisa cuti tahunan 2026 yang sebenarnya.
+  const prevYear = year - 1;
+  const quotaPrev = toNumberOrNull(prevYearQuota);
+  const usedPrev = toNumberOrNull(prevYearUsedTahunan);
+  if (prevYear <= currentYear && hasLeaveHistory && quotaPrev !== null && usedPrev !== null) {
+    return {
+      jatahAkumulasi: computeCarryoverFromLeftover(quotaPrev, usedPrev, safeRate),
+      source: "auto"
+    };
+  }
+
+  // 4. Fallback basis manual "Sisa Cuti Tahun Lalu" bila riwayat cuti belum
+  //    tersedia (mis. pemanggil tanpa data MASTER_CUTI).
   if (manualBasis !== null && year === basisYear) {
     return {
       jatahAkumulasi: Math.max(0, Math.floor(Math.max(0, manualBasis) * safeRate)),
@@ -159,19 +270,9 @@ export function resolveCarryoverQuota({
     };
   }
 
-  // 4. Otomatis dari sisa cuti tahunan tahun sebelumnya.
-  const prevYear = year - 1;
   if (prevYear > currentYear) {
     // Tahun sebelumnya belum berjalan; carryover belum bisa ditentukan.
     return { jatahAkumulasi: 0, source: "future" };
-  }
-  const quotaPrev = toNumberOrNull(prevYearQuota);
-  const usedPrev = toNumberOrNull(prevYearUsedTahunan);
-  if (hasLeaveHistory && quotaPrev !== null && usedPrev !== null) {
-    return {
-      jatahAkumulasi: computeCarryoverFromLeftover(quotaPrev, usedPrev, safeRate),
-      source: "auto"
-    };
   }
 
   // 5. Fallback untuk pemanggil tanpa riwayat cuti.

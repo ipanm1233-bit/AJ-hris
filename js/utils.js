@@ -6587,6 +6587,12 @@ export function getCalculatedJatahCuti(emp, cutiRecords = null, targetYear = nul
   const referenceDate = parsedRefDate && !isNaN(parsedRefDate.getTime())
     ? parsedRefDate
     : (targetYearNum ? new Date(targetYearNum, 11, 31) : new Date());
+  // Tanggal acuan kedaluwarsa carryover: tanggal cuti bila dikirim, selain itu
+  // hari ini (bukan akhir tahun target) agar cek carryover tahun depan tetap
+  // melihat status berlaku saat ini.
+  const carryoverRefDate = parsedRefDate && !isNaN(parsedRefDate.getTime())
+    ? parsedRefDate
+    : new Date();
 
   const explicitTahunan = emp.jatah_cuti_tahunan ?? emp.jatah_tahunan;
   const explicitKhusus = emp.jatah_cuti_khusus ?? emp.jatah_khusus;
@@ -6660,7 +6666,8 @@ export function getCalculatedJatahCuti(emp, cutiRecords = null, targetYear = nul
     rate: getCarryoverRate(emp, new Date(activeYear, 11, 31)),
     prevYearQuota,
     prevYearUsedTahunan: hasLeaveHistory ? prevYearUsedTahunan : null,
-    hasLeaveHistory
+    hasLeaveHistory,
+    refDate: carryoverRefDate
   });
   jatahAkumulasi = carryoverQuota.jatahAkumulasi;
 
