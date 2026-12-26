@@ -15,6 +15,7 @@ import { uploadFileToDrive } from "./gas-integration.js";
 import { letterheadHtml, isoDocHeaderTable, COMPANY_NAME, logoImgTag } from "./branding.js";
 import { authFetch } from "./api-client.js";
 import { getAutoJatahTahunan, resolveJatahTahunan } from "./leave-entitlement.mjs";
+import { resolveCarryoverQuota, getCarryoverRate } from "./leave-carryover.mjs";
 import { DIVISION_ALL, divisionOptionsFromSources, divisionsFromMasterRecords } from "./division-options.mjs";
 import { resolveHrdRecipients } from "./approval-recipients.mjs";
 import { pickEmployeeEmail, normalizeEmail, isValidEmail } from "./employee-email.mjs";
@@ -2158,7 +2159,9 @@ export async function calculateLeaveHistoryBalances(empIdent, currentLeave = {})
 		if (st.includes("REJECT") || st.includes("TOLAK") || st.includes("BATAL") || st.includes("CANCEL")) continue;
 
 		const rYear = parseInt(r.tahun) || (r.tanggal ? new Date(r.tanggal).getFullYear() : (r.tanggal_mulai ? new Date(r.tanggal_mulai).getFullYear() : targetYear));
-		if (rYear !== targetYear) continue;
+		// Ikut sertakan tahun sebelumnya (targetYear - 1) agar kuota carryover
+		// otomatis tahun target bisa dihitung dari sisa cuti tahunan tahun lalu.
+		if (rYear !== targetYear && rYear !== targetYear - 1) continue;
 
 		const key = `${r.id || r.no_referensi || ''}_${r.tanggal || r.tanggal_mulai || ''}_${r.type_cuti || ''}`;
 		if (!seenKeys.has(key)) {
@@ -2187,7 +2190,9 @@ export async function calculateLeaveHistoryBalances(empIdent, currentLeave = {})
 		if (!/APPROVED|APPROVE|DISETUJUI/.test(st)) continue;
 
 		const pYear = parseInt(p.tahun) || (p.tanggal_mulai ? new Date(p.tanggal_mulai).getFullYear() : (p.tgl ? new Date(p.tgl).getFullYear() : targetYear));
-		if (pYear !== targetYear) continue;
+		// Ikut sertakan tahun sebelumnya (targetYear - 1) agar basis carryover
+		// tahun target dapat dihitung dari riwayat pengajuan tahun lalu.
+		if (pYear !== targetYear && pYear !== targetYear - 1) continue;
 
 		const keyRef = String(p.no_referensi || p.id || "").trim();
 		// Cegah penghitungan ganda: cuti yang sama yang sudah punya twin di
@@ -6585,28 +6590,21 @@ export function getCalculatedJatahCuti(emp, cutiRecords = null, targetYear = nul
 
   const explicitTahunan = emp.jatah_cuti_tahunan ?? emp.jatah_tahunan;
   const explicitKhusus = emp.jatah_cuti_khusus ?? emp.jatah_khusus;
-  const explicitAkumulasi = emp.jatah_cuti_akumulasi ?? emp.jatah_akumulasi;
   const explicitBesar = emp.sisa_cuti_besar ?? emp.jatah_cuti_besar ?? emp.cuti_besar;
 
   const hasExplicitTahunan = explicitTahunan !== undefined && explicitTahunan !== null && explicitTahunan !== "";
   const hasExplicitKhusus = explicitKhusus !== undefined && explicitKhusus !== null && explicitKhusus !== "";
-  const hasExplicitAkumulasi = explicitAkumulasi !== undefined && explicitAkumulasi !== null && explicitAkumulasi !== "";
   const hasExplicitBesar = explicitBesar !== undefined && explicitBesar !== null && explicitBesar !== "";
 
   let jatahTahunan = hasExplicitTahunan ? toNumber(explicitTahunan) : null;
   let jatahKhusus = hasExplicitKhusus ? toNumber(explicitKhusus) : 4;
-  let jatahAkumulasi = hasExplicitAkumulasi ? toNumber(explicitAkumulasi) : null;
+  let jatahAkumulasi = 0;
   let jatahBesar = hasExplicitBesar ? toNumber(explicitBesar) : 0;
-
-  let tenureYears = 0;
-  let diffMonths = 0;
 
   if (emp.tgl_join || emp.tanggal_join || emp.tgl_masuk || emp.tanggal_masuk) {
     const join = smartParseDate(emp.tgl_join || emp.tanggal_join || emp.tgl_masuk || emp.tanggal_masuk);
     if (join) {
       const now = referenceDate;
-      diffMonths = (now.getFullYear() - join.getFullYear()) * 12 + (now.getMonth() - join.getMonth());
-      tenureYears = diffMonths / 12;
 
       // Tabel masa kerja Aturan Andela ada di js/leave-entitlement.mjs:
       // - bulan 1-3 (probation/kontrak pertama): belum berhak (0),
@@ -6632,22 +6630,39 @@ export function getCalculatedJatahCuti(emp, cutiRecords = null, targetYear = nul
     jatahTahunan = resolveJatahTahunan(emp, jatahTahunan, referenceDate);
   }
 
-  // LOGIKA CUTI AKUMULASI (CARRYOVER):
-  // Jika tidak diisi secara eksplisit, gunakan sisa cuti tahun lalu jika ada
-  if (!hasExplicitAkumulasi) {
-    if (emp.sisa_cuti_tahun_lalu !== undefined && emp.sisa_cuti_tahun_lalu !== null && emp.sisa_cuti_tahun_lalu !== "") {
-      const sisaLalu = parseFloat(emp.sisa_cuti_tahun_lalu) || 0;
-      if (tenureYears >= 5 || diffMonths >= 60) {
-        jatahAkumulasi = Math.floor(sisaLalu * 1.0);
-      } else if (tenureYears >= 3 || diffMonths >= 36) {
-        jatahAkumulasi = Math.floor(sisaLalu * 0.5);
-      } else {
-        jatahAkumulasi = 0;
-      }
-    } else {
-      jatahAkumulasi = 0;
-    }
+  // LOGIKA CUTI AKUMULASI (CARRYOVER) PER TAHUN KUOTA:
+  // Dihitung otomatis dari sisa cuti tahunan tahun sebelumnya (jatah tahunan
+  // tahun lalu - pemakaian cuti tahunan tahun lalu) x persentase masa kerja,
+  // sehingga kuota 2027 dan tahun-tahun berikutnya langsung terupdate begitu
+  // riwayat cuti tahun sebelumnya berubah (tanpa perlu klik reset tahunan).
+  // Input manual HRD (jatah_cuti_akumulasi_manual / sisa_cuti_tahun_lalu) tetap
+  // dihormati lewat helper murni js/leave-carryover.mjs.
+  const activeYear = targetYearNum || referenceDate.getFullYear();
+  const prevYear = activeYear - 1;
+  const prevYearQuota = resolveJatahTahunan(emp, explicitTahunan, new Date(prevYear, 11, 31));
+  const hasLeaveHistory = Array.isArray(cutiRecords);
+  let prevYearUsedTahunan = 0;
+  if (hasLeaveHistory) {
+    cutiRecords.forEach(r => {
+      const st = (r.status_final || r.status || "").toUpperCase();
+      if (st.includes("REJECT") || st.includes("TOLAK") || st.includes("BATAL") || st.includes("CANCEL")) return;
+      const rowYear = parseInt(r.tahun) || (r.tanggal ? new Date(r.tanggal).getFullYear() : (r.tanggal_mulai ? new Date(r.tanggal_mulai).getFullYear() : activeYear));
+      if (rowYear !== prevYear) return;
+      const deduction = getCutiDeductionCategory(r);
+      if (!deduction.isDeducted || deduction.count <= 0) return;
+      if (deduction.category === "Tahunan") prevYearUsedTahunan += deduction.count;
+    });
   }
+  const carryoverQuota = resolveCarryoverQuota({
+    emp,
+    targetYear: activeYear,
+    nowYear: new Date().getFullYear(),
+    rate: getCarryoverRate(emp, new Date(activeYear, 11, 31)),
+    prevYearQuota,
+    prevYearUsedTahunan: hasLeaveHistory ? prevYearUsedTahunan : null,
+    hasLeaveHistory
+  });
+  jatahAkumulasi = carryoverQuota.jatahAkumulasi;
 
   let usedTahunan = 0;
   let usedKhusus = 0;
@@ -6655,7 +6670,6 @@ export function getCalculatedJatahCuti(emp, cutiRecords = null, targetYear = nul
   let usedBesar = 0;
 
   if (Array.isArray(cutiRecords) && cutiRecords.length > 0) {
-    const activeYear = targetYearNum || referenceDate.getFullYear();
     cutiRecords.forEach(r => {
       const st = (r.status_final || r.status || "").toUpperCase();
       if (st.includes("REJECT") || st.includes("TOLAK") || st.includes("BATAL") || st.includes("CANCEL")) return;

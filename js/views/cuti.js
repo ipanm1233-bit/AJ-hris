@@ -20,7 +20,8 @@ import {
   maternityReturnDate
 } from "../maternity-leave.mjs";
 import { leaveInputDate, leaveInputDisplay, matchesLeaveExportPeriod } from "../leave-export.mjs";
-import { getAutoJatahTahunan, monthsSinceJoin } from "../leave-entitlement.mjs";
+import { getAutoJatahTahunan } from "../leave-entitlement.mjs";
+import { getCarryoverRate, computeCarryoverFromLeftover } from "../leave-carryover.mjs";
 import { resolveLeaveQuotaContext } from "../leave-quota-context.mjs";
 import { resolveLeaveBranchScope, filterEmployeesForLeaveBranch, filterLeaveRowsForBranch, filterLeaveRowsForEmployees, filterActiveLeaveEmployees } from "../leave-scope.mjs";
 import { leaveApprovalSelectHtml } from "../leave-approval-ui.js";
@@ -207,7 +208,7 @@ export async function mount(container, { session }) {
  <div id="panel-view-table" class="hidden space-y-4">
  <div class="bg-blue-50 border border-blue-200 p-4 rounded-xl text-blue-900 text-xs leading-relaxed space-y-2">
  <p class="font-bold text-sm"> Pengaturan & Reset Otomatis Jatah Cuti (SK No.018/HRGA-AJ/XII/2024)</p>
- <p>HRD dapat menginput <strong>Sisa Cuti Tahun Lalu</strong> secara manual di tabel di bawah ini atau melalui file Excel. Sisa tersebut akan menjadi basis carryover saat menekan tombol <strong>Reset Otomatis</strong>.</p>
+ <p>HRD dapat menginput <strong>Sisa Cuti Tahun Lalu</strong> secara manual di tabel di bawah ini atau melalui file Excel. Perhitungan carryover (akumulasi) kini berjalan otomatis per tahun kuota: sisa cuti tahunan tahun sebelumnya &times; persentase masa kerja (0% / 50% / 100%) langsung terupdate untuk tahun berjalan, 2027, dan tahun-tahun berikutnya. Tombol <strong>Reset Otomatis</strong> menyimpan snapshot carryover tahun berikutnya sesuai basis manual/riwayat saat ini.</p>
  <p class="font-mono bg-white px-2 py-1 rounded border border-blue-100 text-[11px] inline-block">Format Kolom Excel: NIK | Nama Karyawan | Jatah Cuti Tahunan | Jatah Cuti Khusus | Jatah Cuti Akumulasi | Sisa Cuti Tahun Lalu</p>
  </div>
 
@@ -822,7 +823,9 @@ export async function mount(container, { session }) {
 					if (emp) {
 						await syncSaveEmployeeLeave(emp, { 
 							jatah_cuti_akumulasi: val,
-							jatah_akumulasi: val
+							jatah_akumulasi: val,
+							jatah_cuti_akumulasi_manual: true,
+							jatah_cuti_akumulasi_tahun: new Date().getFullYear()
 						});
 					}
 					calculateBalances();
@@ -850,7 +853,8 @@ export async function mount(container, { session }) {
 						await syncSaveEmployeeLeave(emp, { 
 							sisa_cuti_tahun_lalu: val,
 							jatah_cuti_akumulasi: jAkumulasiBaru,
-							jatah_akumulasi: jAkumulasiBaru
+							jatah_akumulasi: jAkumulasiBaru,
+							jatah_cuti_akumulasi_manual: false
 						});
 					}
 					calculateBalances();
@@ -1223,6 +1227,8 @@ export async function mount(container, { session }) {
 						if (jAkumulasi !== null) {
 							payload.jatah_cuti_akumulasi = jAkumulasi;
 							payload.jatah_akumulasi = jAkumulasi;
+							payload.jatah_cuti_akumulasi_manual = true;
+							payload.jatah_cuti_akumulasi_tahun = new Date().getFullYear();
 							hasChange = true;
 						}
 						if (sisaLalu !== null) {
@@ -1231,6 +1237,7 @@ export async function mount(container, { session }) {
 								const calcAkum = calculateCarryoverJatah(sisaLalu, targetEmp.tanggal_join);
 								payload.jatah_cuti_akumulasi = calcAkum;
 								payload.jatah_akumulasi = calcAkum;
+								payload.jatah_cuti_akumulasi_manual = false;
 							}
 							hasChange = true;
 						}
@@ -1277,7 +1284,7 @@ export async function mount(container, { session }) {
       const closingYear = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
       const nextYear = closingYear + 1;
 
-      if (!confirm(`Apakah Anda yakin ingin me-reset jatah cuti seluruh karyawan aktif?\n\nSistem akan menutup pemakaian cuti tahun ${closingYear} dan menyiapkan kuota tahun ${nextYear}, menggunakan 'Sisa Cuti Tahun Lalu' (input manual HRD / Import Excel) dikalikan persentase masa kerja sebagai basis carryover cuti akumulasi (sesuai SK No.018/HRGA-AJ/XII/2024):\n- 0 s/d < 3 tahun: 0%\n- 3 s/d < 5 tahun: 50%\n- 5 tahun ke atas: 100%\n\nKaryawan yang belum genap 1 tahun tetap dihitung otomatis (+1 hari per bulan masa kerja), tidak dikunci di awal tahun.\n\nLanjutkan?`)) return;
+      if (!confirm(`Apakah Anda yakin ingin me-reset jatah cuti seluruh karyawan aktif?\n\nSistem akan menutup pemakaian cuti tahun ${closingYear} dan menyiapkan kuota tahun ${nextYear}, menggunakan 'Sisa Cuti Tahun Lalu' (input manual HRD / Import Excel) dikalikan persentase masa kerja sebagai basis carryover cuti akumulasi (sesuai SK No.018/HRGA-AJ/XII/2024):\n- 0 s/d < 3 tahun: 0%\n- 3 s/d < 5 tahun: 50%\n- 5 tahun ke atas: 100%\n\nKaryawan yang belum genap 1 tahun tetap dihitung otomatis (+1 hari per bulan masa kerja), tidak dikunci di awal tahun. Catatan: carryover tahunan sudah dihitung otomatis; tombol ini mengunci snapshot carryover tahun ${nextYear} dari basis/riwayat saat ini.\n\nLanjutkan?`)) return;
 
       btnReset.disabled = true;
       btnReset.textContent = "Mengkalkulasi...";
@@ -1331,30 +1338,18 @@ export async function mount(container, { session }) {
           const autoEnd = getAutoJatahTahunan(emp, nextYearRef);
           jTahunanBaru = (autoStart === autoEnd && autoEnd >= 12) ? autoEnd : null;
 
-          const diffMonths = monthsSinceJoin(emp, nextYearRef);
-          const tenureYears = diffMonths === null ? 0 : diffMonths / 12;
-
-          if (diffMonths !== null) {
-            // Ketentuan carryover cuti akumulasi:
-            // - 0 s/d < 3 tahun: 0%
-            // - 3 s/d < 5 tahun: 50%
-            // - 5 tahun ke atas: 100%
-            if (tenureYears >= 5 || diffMonths >= 60) {
-              jAkumulasiBaru = Math.floor(totalSisaUntukCarry * 1.0);
-            } else if (tenureYears >= 3 || diffMonths >= 36) {
-              jAkumulasiBaru = Math.floor(totalSisaUntukCarry * 0.5);
-            } else {
-              jAkumulasiBaru = 0;
-            }
-          } else {
-            jAkumulasiBaru = 0;
-          }
+          // Persentase carryover sesuai masa kerja pada akhir tahun kuota:
+          // - 0 s/d < 3 tahun: 0%, 3 s/d < 5 tahun: 50%, 5 tahun ke atas: 100%.
+          const rateCarry = getCarryoverRate(emp, nextYearRef);
+          jAkumulasiBaru = computeCarryoverFromLeftover(totalSisaUntukCarry, 0, rateCarry);
 
           await syncSaveEmployeeLeave(emp, {
             jatah_cuti_tahunan: jTahunanBaru, jatah_tahunan: jTahunanBaru,
             jatah_cuti_tahunan_manual: false,
             jatah_cuti_khusus: jKhusus, jatah_khusus: jKhusus,
             jatah_cuti_akumulasi: jAkumulasiBaru, jatah_akumulasi: jAkumulasiBaru,
+            jatah_cuti_akumulasi_manual: true,
+            jatah_cuti_akumulasi_tahun: nextYear,
             sisa_cuti_tahun_lalu: null,
             cuti_akumulasi_expired: `30 Juni ${nextYear}`
           });
@@ -2430,6 +2425,8 @@ export async function mount(container, { session }) {
           const prevTahunan = m.querySelector("#preview-modal-sisa-tahunan");
           const prevKhusus = m.querySelector("#preview-modal-sisa-khusus");
           const prevAkumulasi = m.querySelector("#preview-modal-sisa-akumulasi");
+          let akumulasiEditedManual = false;
+          let sisaLaluEdited = false;
 
           const updateEditPreviews = () => {
             refreshSisa();
@@ -2448,10 +2445,15 @@ export async function mount(container, { session }) {
 
           if (inEditTahunan) inEditTahunan.oninput = updateEditPreviews;
           if (inEditKhusus) inEditKhusus.oninput = updateEditPreviews;
-          if (inEditAkumulasi) inEditAkumulasi.oninput = updateEditPreviews;
+          if (inEditAkumulasi) inEditAkumulasi.oninput = () => {
+            akumulasiEditedManual = true;
+            updateEditPreviews();
+          };
 
           if (inEditSisaLalu) {
             inEditSisaLalu.onchange = () => {
+              sisaLaluEdited = true;
+              akumulasiEditedManual = false;
               const val = inEditSisaLalu.value === "" ? null : (parseFloat(inEditSisaLalu.value) || 0);
               if (val !== null && val > 0 && inEditAkumulasi) {
                 const autoAkum = calculateCarryoverJatah(val, k.tanggal_join);
@@ -2484,6 +2486,14 @@ export async function mount(container, { session }) {
                   sisa_cuti_tahun_lalu: valSisaLalu,
                   cuti_akumulasi_expired: valExpired || null
                 };
+                if (akumulasiEditedManual) {
+                  // HRD mengubah langsung kuota carryover -> kunci untuk tahun berjalan.
+                  payload.jatah_cuti_akumulasi_manual = true;
+                  payload.jatah_cuti_akumulasi_tahun = new Date().getFullYear();
+                } else if (sisaLaluEdited) {
+                  // Basis "Sisa Cuti Tahun Lalu" diubah -> kembali hitung otomatis.
+                  payload.jatah_cuti_akumulasi_manual = false;
+                }
 
                 await syncSaveEmployeeLeave(k, payload);
 

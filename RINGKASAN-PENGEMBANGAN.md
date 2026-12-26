@@ -34,6 +34,7 @@ Logika kalkulasi di menu **Jatah Cuti Karyawan** dibetulkan total:
 - Tambahan **Cuti Penghargaan Masa Kerja** diperbaiki batasannya: 6 th (+1), 8 th (+2), 10 th (+3), **di atas** 10 th (+4) — sebelumnya salah ambang di 11 tahun.
 - Cuti Khusus tetap 4 hari/tahun (sudah benar).
 - **Carryover sisa cuti** tahun lalu sekarang dihitung dari **sisa yang benar-benar belum terpakai** (jatah dikurangi realisasi pemakaian tahun berjalan), bukan dari total jatah awal seperti sebelumnya.
+- Kuota cuti akumulasi (carryover) dihitung **otomatis per tahun kuota** (`js/leave-carryover.mjs`): sisa cuti tahunan tahun sebelumnya × persentase masa kerja (0% / 50% / 100%, dibulatkan ke bawah), sehingga jatah **2027 dan tahun-tahun berikutnya** langsung terupdate tanpa klik Reset Otomatis. Basis manual HRD (`sisa_cuti_tahun_lalu`, atau `jatah_cuti_akumulasi` dengan penanda `jatah_cuti_akumulasi_manual`) tetap dihormati; nilai default lama `jatah_cuti_akumulasi: 0` tidak lagi memblokir perhitungan.
 
 ## 4. Logo Perusahaan & Dokumen Ber-standar ISO
 

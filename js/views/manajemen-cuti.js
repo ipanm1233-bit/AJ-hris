@@ -225,6 +225,8 @@ export async function mount(container, { session }) {
                 jatah_khusus: valKhusus,
                 jatah_cuti_akumulasi: valAkumulasi,
                 jatah_akumulasi: valAkumulasi,
+                jatah_cuti_akumulasi_manual: true,
+                jatah_cuti_akumulasi_tahun: new Date().getFullYear(),
                 sisa_cuti_tahun_lalu: valSisaLalu,
                 cuti_akumulasi_expired: valExpired || null
               };
@@ -405,7 +407,9 @@ export async function mount(container, { session }) {
           if (emp) {
             await syncSaveEmployeeLeave(emp, { 
               jatah_cuti_akumulasi: val,
-              jatah_akumulasi: val
+              jatah_akumulasi: val,
+              jatah_cuti_akumulasi_manual: true,
+              jatah_cuti_akumulasi_tahun: new Date().getFullYear()
             });
             renderRows();
             toast(`Jatah Cuti Akumulasi ${emp.nama_karyawan} diperbarui: ${val} Hari`, "success");
@@ -431,7 +435,8 @@ export async function mount(container, { session }) {
             await syncSaveEmployeeLeave(emp, { 
               sisa_cuti_tahun_lalu: val,
               jatah_cuti_akumulasi: jAkumulasiBaru,
-              jatah_akumulasi: jAkumulasiBaru
+              jatah_akumulasi: jAkumulasiBaru,
+              jatah_cuti_akumulasi_manual: false
             });
             renderRows();
             toast(`Sisa cuti tahun lalu ${emp.nama_karyawan} diperbarui`, "success");
@@ -585,6 +590,8 @@ export async function mount(container, { session }) {
             if (jAkumulasi !== null) {
               payload.jatah_cuti_akumulasi = jAkumulasi;
               payload.jatah_akumulasi = jAkumulasi;
+              payload.jatah_cuti_akumulasi_manual = true;
+              payload.jatah_cuti_akumulasi_tahun = new Date().getFullYear();
               hasChange = true;
             }
             if (sisaLalu !== null) {
@@ -593,6 +600,7 @@ export async function mount(container, { session }) {
                 const calcAkum = calculateCarryoverJatah(sisaLalu, targetEmp.tanggal_join);
                 payload.jatah_cuti_akumulasi = calcAkum;
                 payload.jatah_akumulasi = calcAkum;
+                payload.jatah_cuti_akumulasi_manual = false;
               }
               hasChange = true;
             }
@@ -630,16 +638,20 @@ export async function mount(container, { session }) {
 
       try {
         const now = new Date();
-        const nextYear = now.getFullYear() + 1;
+        // Sama seperti menu Cuti: pada Januari tutup tahun sebelumnya.
+        const closingYear = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear();
+        const nextYear = closingYear + 1;
+        const closingYearRef = new Date(closingYear, 11, 31);
 
         const allCutiLog = await fsGetAll(COL.MASTER_CUTI);
-        const tahunLalu = now.getFullYear() - 1;
         const terpakaiTahunLalu = {};
         allCutiLog.forEach(r => {
           const key = r.nama_karyawan;
           if (!key) return;
+          const st = (r.status_final || r.status || "").toUpperCase();
+          if (st.includes("REJECT") || st.includes("TOLAK") || st.includes("BATAL") || st.includes("CANCEL")) return;
           const rowYear = parseInt(r.tahun) || (r.tanggal ? new Date(r.tanggal).getFullYear() : null);
-          if (rowYear !== tahunLalu) return;
+          if (rowYear !== closingYear) return;
           if (!terpakaiTahunLalu[key]) terpakaiTahunLalu[key] = { Tahunan: 0, Akumulasi: 0 };
           if (r.potong_jatah === "Tahunan" || r.potong_jatah === "Akumulasi") {
             terpakaiTahunLalu[key][r.potong_jatah] += parseFloat(r.count) || 0;
@@ -654,7 +666,10 @@ export async function mount(container, { session }) {
           let jKhusus = 4;
           let jAkumulasiBaru = 0;
 
-          const jatahTahunanLama = toNumber(emp.jatah_cuti_tahunan ?? emp.jatah_tahunan ?? 12);
+          const explicitTahunanLama = emp.jatah_cuti_tahunan ?? emp.jatah_tahunan;
+          const jatahTahunanLama = (explicitTahunanLama !== undefined && explicitTahunanLama !== null && explicitTahunanLama !== "")
+            ? toNumber(explicitTahunanLama)
+            : getAutoJatahTahunan(emp, closingYearRef);
           const used = terpakaiTahunLalu[emp.nama_karyawan] || { Tahunan: 0, Akumulasi: 0 };
 
           const sisaLaluManual = emp.sisa_cuti_tahun_lalu;
@@ -668,26 +683,16 @@ export async function mount(container, { session }) {
           const autoEnd = getAutoJatahTahunan(emp, nextYearRef);
           jTahunanBaru = (autoStart === autoEnd && autoEnd >= 12) ? autoEnd : null;
 
-          const diffMonths = monthsSinceJoin(emp, nextYearRef);
-          const tenureYears = diffMonths === null ? 0 : diffMonths / 12;
-
-          if (diffMonths !== null) {
-            if (tenureYears >= 5 || diffMonths >= 60) {
-              jAkumulasiBaru = Math.floor(totalSisaUntukCarry * 1.0);
-            } else if (tenureYears >= 3 || diffMonths >= 36) {
-              jAkumulasiBaru = Math.floor(totalSisaUntukCarry * 0.5);
-            } else {
-              jAkumulasiBaru = 0;
-            }
-          } else {
-            jAkumulasiBaru = 0;
-          }
+          // Persentase carryover mengikuti masa kerja pada akhir tahun kuota.
+          jAkumulasiBaru = calculateCarryoverJatah(totalSisaUntukCarry, emp.tanggal_join, nextYearRef);
 
           await syncSaveEmployeeLeave(emp, {
             jatah_cuti_tahunan: jTahunanBaru, jatah_tahunan: jTahunanBaru,
             jatah_cuti_tahunan_manual: false,
             jatah_cuti_khusus: jKhusus, jatah_khusus: jKhusus,
             jatah_cuti_akumulasi: jAkumulasiBaru, jatah_akumulasi: jAkumulasiBaru,
+            jatah_cuti_akumulasi_manual: true,
+            jatah_cuti_akumulasi_tahun: nextYear,
             sisa_cuti_tahun_lalu: null,
             cuti_akumulasi_expired: `30 Juni ${nextYear}`
           });

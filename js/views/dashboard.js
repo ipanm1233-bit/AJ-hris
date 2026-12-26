@@ -551,7 +551,17 @@ async function loadLeaveBalances(container, session) {
  if (!wrap) return;
  wrap.innerHTML = `<div class="col-span-3">${skeletonRows(1)}</div>`;
  let jatah = { tahunan: 0, khusus: 0, akumulasi: 0 };
- 
+ let terpakai = { Tahunan: 0, Khusus: 0, Akumulasi: 0 };
+ let leaveRecords = [];
+
+ // Ambil riwayat cuti lebih dulu agar kuota carryover otomatis (2027+)
+ // ikut dihitung dari sisa cuti tahunan tahun sebelumnya.
+ try {
+ const q = query(collection(db, COL.MASTER_CUTI), where("nama_karyawan", "==", session.nama));
+ const snap = await getDocs(q);
+ leaveRecords = snap.docs.map(d => d.data());
+ } catch (e) {}
+
  try {
  let kData = null;
  if (session.nik && session.nik !== "null" && session.nik !== "undefined") {
@@ -565,19 +575,15 @@ async function loadLeaveBalances(container, session) {
  }
  kData = normalizeEmployeeDateFields(kData);
  if (kData) {
- const calc = getCalculatedJatahCuti(kData);
+ const calc = getCalculatedJatahCuti(kData, leaveRecords);
  jatah = { tahunan: calc.jatahTahunan, khusus: calc.jatahKhusus, akumulasi: calc.jatahAkumulasi };
  }
  } catch (e) {}
 
- let terpakai = { Tahunan: 0, Khusus: 0, Akumulasi: 0 };
  try {
- const q = query(collection(db, COL.MASTER_CUTI), where("nama_karyawan", "==", session.nama));
- const snap = await getDocs(q);
  const currentYear = new Date().getFullYear();
  const seenMap = new Set();
- snap.docs.forEach(d => {
- const row = d.data();
+ leaveRecords.forEach(row => {
  const rowYear = parseInt(row.tahun) || (row.tanggal ? new Date(row.tanggal).getFullYear() : currentYear);
  if (rowYear !== currentYear) return; // hanya hitung transaksi tahun berjalan (lihat cuti.js)
  

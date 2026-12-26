@@ -1306,14 +1306,17 @@ function downloadThisPdf() {
 
           const inSisaLalu = form.querySelector('input[name="sisa_cuti_tahun_lalu"]');
           const inAkumulasi = form.querySelector('input[name="jatah_akumulasi"]');
+          let akumulasiFromBasis = false;
           if (inSisaLalu && inAkumulasi) {
             inSisaLalu.addEventListener("change", () => {
+              akumulasiFromBasis = true;
               const val = parseFloat(inSisaLalu.value) || 0;
               if (val > 0) {
                 const autoAkum = calculateCarryoverJatah(val, currentEmp.tanggal_join);
                 inAkumulasi.value = autoAkum;
               }
             });
+            inAkumulasi.addEventListener("input", () => { akumulasiFromBasis = false; });
           }
 
           form.onsubmit = async (evt) => {
@@ -1341,7 +1344,20 @@ function downloadThisPdf() {
               }
             }
             if (fd.has("jatah_khusus")) updatedData.jatah_khusus = toNumber(fd.get("jatah_khusus"));
-            if (fd.has("jatah_akumulasi")) updatedData.jatah_akumulasi = toNumber(fd.get("jatah_akumulasi"));
+            if (fd.has("jatah_akumulasi")) {
+              const submittedAkumulasi = toNumber(fd.get("jatah_akumulasi"));
+              updatedData.jatah_akumulasi = submittedAkumulasi;
+              updatedData.jatah_cuti_akumulasi = submittedAkumulasi;
+              const displayedAkumulasi = getEmployeeLeaveBalance(currentEmp).jatahAkumulasi;
+              if (akumulasiFromBasis) {
+                // Basis "Sisa Cuti Tahun Lalu" diubah -> kembali ke hitungan otomatis.
+                updatedData.jatah_cuti_akumulasi_manual = false;
+              } else if (Number(submittedAkumulasi) !== Number(displayedAkumulasi)) {
+                // HRD mengubah langsung kuota carryover -> kunci untuk tahun berjalan.
+                updatedData.jatah_cuti_akumulasi_manual = true;
+                updatedData.jatah_cuti_akumulasi_tahun = new Date().getFullYear();
+              }
+            }
             if (fd.has("sisa_cuti_tahun_lalu")) updatedData.sisa_cuti_tahun_lalu = toNumber(fd.get("sisa_cuti_tahun_lalu"));
 
             try {

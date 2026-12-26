@@ -109,15 +109,17 @@ async function openFormModal(formCfg, session) {
  if (!snapK.empty) kData = snapK.docs[0].data();
  }
  kData = normalizeEmployeeDateFields(kData);
- if (kData) {
- const calc = getCalculatedJatahCuti(kData);
- jatah = { tahunan: calc.jatahTahunan, khusus: calc.jatahKhusus, akumulasi: calc.jatahAkumulasi };
- }
 
  let terpakai = { Tahunan: 0, Khusus: 0, Akumulasi: 0 };
  const qC = query(collection(db, COL.MASTER_CUTI), where("nama_karyawan", "==", session.nama));
  const snapC = await getDocs(qC);
  const currentYear = new Date().getFullYear();
+ // Sertakan seluruh riwayat cuti agar kuota carryover otomatis (termasuk 2027+)
+ // dihitung dari sisa cuti tahunan tahun sebelumnya.
+ if (kData) {
+ const calc = getCalculatedJatahCuti(kData, snapC.docs.map(d => d.data()));
+ jatah = { tahunan: calc.jatahTahunan, khusus: calc.jatahKhusus, akumulasi: calc.jatahAkumulasi };
+ }
  snapC.docs.forEach(d => {
  const r = d.data();
  const rowYear = parseInt(r.tahun) || (r.tanggal ? new Date(r.tanggal).getFullYear() : currentYear);
